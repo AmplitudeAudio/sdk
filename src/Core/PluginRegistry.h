@@ -80,6 +80,14 @@ namespace SparkyStudios::Audio::Amplitude
         bool IsRegistered(const PluginDescriptor* descriptor);
 
         /**
+         * @brief Asks a registered plugin for one of its interfaces.
+         *
+         * @return The interface, or @c nullptr if the plugin is not registered, has no @c GetInterface function, refuses the
+         * request, or an argument is empty or 0.
+         */
+        const void* GetInterface(const AmString& plugin, const AmString& name, AmUInt32 version, AmSize size);
+
+        /**
          * @brief Finds the native handle of a registered plugin's library.
          *
          * @return The handle, or @c nullptr if no registered plugin was loaded from that path.

@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <cstring>
+
 #include <SparkyStudios/Audio/Amplitude/Amplitude.h>
 
 #include "LightEngineTestCase.h"
@@ -68,6 +70,14 @@ namespace
         return true;
     }
 
+    const void* GetStaticTestPluginInterface(const char* name, AmUInt32 version, AmSize size)
+    {
+        if (std::strcmp(name, StaticTestPlugin::kInterfaceName) != 0 || version != 1 || size < sizeof(int))
+            return nullptr;
+
+        return &StaticTestPlugin::gInterface;
+    }
+
     const PluginDescriptor kStaticTestPluginDescriptor = {
         .abiVersion = AM_PLUGIN_ABI_VERSION,
         .structSize = sizeof(PluginDescriptor),
@@ -79,6 +89,7 @@ namespace
         .license = "Apache License, Version 2.0",
         .Register = RegisterStaticTestPlugin,
         .Unregister = UnregisterStaticTestPlugin,
+        .GetInterface = GetStaticTestPluginInterface,
     };
 } // namespace
 

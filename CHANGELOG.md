@@ -17,6 +17,8 @@ All notable changes to the Amplitude Audio SDK are recorded here. The format fol
     `ePluginFrameStage_AfterUpdate`) instead of the `PluginBeforeUpdate` / `PluginUpdate` exports, and are removed
     with their plugin.
   - Plugin names must be unique; a second plugin with the same name is refused.
+  - `PluginDescriptor::GetInterface` (optional) lets a plugin expose named interfaces; the game gets them with
+    `Engine::GetPluginInterface(plugin, name, version, size)`, the same for static and dynamic plugins.
   - `AM_PLUGINS_UNSUPPORTED` is now `AM_DYNAMIC_PLUGINS_UNSUPPORTED`: on iOS and Android only the shared-library
     loader is disabled.
 

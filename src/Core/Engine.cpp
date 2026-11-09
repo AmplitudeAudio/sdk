@@ -658,6 +658,11 @@ namespace SparkyStudios::Audio::Amplitude
         return PluginRegistry::IsRegistered(name);
     }
 
+    const void* Engine::GetPluginInterface(const AmString& plugin, const AmString& name, AmUInt32 version, AmSize size)
+    {
+        return PluginRegistry::GetInterface(plugin, name, version, size);
+    }
+
     void Engine::AddPluginSearchPath(const AmOsString& path)
     {
         if (path.empty())

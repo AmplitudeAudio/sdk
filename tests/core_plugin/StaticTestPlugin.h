@@ -56,6 +56,10 @@ namespace SparkyStudios::Audio::Amplitude::Tests::StaticTestPlugin
     inline int gBeforeCookie = 0;
     inline int gAfterCookie = 0;
 
+    // The interface the plugin exposes: "TestInterface", version 1, at least sizeof(int) bytes.
+    inline constexpr const char* kInterfaceName = "TestInterface";
+    inline int gInterface = 0;
+
     inline void Reset()
     {
         gState = State{};

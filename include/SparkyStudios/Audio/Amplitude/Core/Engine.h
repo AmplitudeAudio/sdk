@@ -1909,6 +1909,22 @@ namespace SparkyStudios::Audio::Amplitude
         [[nodiscard]] static bool IsPluginRegistered(const AmString& name);
 
         /**
+         * @brief Gets an interface a registered plugin exposes through its descriptor's @c GetInterface function.
+         *
+         * Works the same for statically linked and dynamically loaded plugins. Call it once the plugin is registered, usually once
+         * per engine start, and keep the pointer: it stays valid until the plugin is unregistered.
+         *
+         * @param[in] plugin The plugin name, as given in its descriptor.
+         * @param[in] name The interface name.
+         * @param[in] version The interface version the caller was built with.
+         * @param[in] size The size of the interface the caller was built with.
+         *
+         * @return The interface, or @c nullptr if the plugin is not registered, exposes no interfaces, or has none matching the
+         * name, version and size. An empty name, a version of 0 or a size of 0 always gives @c nullptr.
+         */
+        [[nodiscard]] static const void* GetPluginInterface(const AmString& plugin, const AmString& name, AmUInt32 version, AmSize size);
+
+        /**
          * @brief Adds a path in the plugin search paths list.
          *
          * @param[in] path The path to add in the plugins search paths list.

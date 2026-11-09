@@ -150,6 +150,7 @@ namespace SparkyStudios::Audio::Amplitude
      * @code{cpp}
      * static bool Register(const PluginHost* host) { ... }
      * static bool Unregister(const PluginHost* host) { ... }
+     * static const void* GetInterface(const char* name, AmUInt32 version, AmSize size) { ... } // Optional.
      *
      * static const PluginDescriptor kDescriptor = {
      *     .abiVersion = AM_PLUGIN_ABI_VERSION,
@@ -158,6 +159,7 @@ namespace SparkyStudios::Audio::Amplitude
      *     .version = "1.0.0",
      *     .Register = Register,
      *     .Unregister = Unregister,
+     *     .GetInterface = GetInterface,
      * };
      *
      * AM_DEFINE_PLUGIN(MyPlugin, kDescriptor)
@@ -224,6 +226,20 @@ namespace SparkyStudios::Audio::Amplitude
          * @return @c true on success.
          */
         bool (*Unregister)(const PluginHost* host);
+
+        /**
+         * @brief Returns an interface the plugin exposes to the game. Optional.
+         *
+         * The game gets it with @ref Engine::GetPluginInterface(), which forwards its arguments untouched: the plugin decides which
+         * versions and sizes it accepts. The returned pointer must stay valid until the plugin is unregistered.
+         *
+         * @param[in] name The interface name. Never null or empty.
+         * @param[in] version The interface version the game was built with. Never 0.
+         * @param[in] size The size of the interface the game was built with. Never 0.
+         *
+         * @return The interface, or @c nullptr if the plugin has none by that name, or none matching the version and size.
+         */
+        const void* (*GetInterface)(const char* name, AmUInt32 version, AmSize size);
     };
 
     /**

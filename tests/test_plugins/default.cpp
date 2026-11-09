@@ -15,6 +15,7 @@
 #include <SparkyStudios/Audio/Amplitude/Amplitude.h>
 
 #include <atomic>
+#include <cstring>
 
 using namespace SparkyStudios::Audio::Amplitude;
 
@@ -50,6 +51,17 @@ namespace
         return true;
     }
 
+    // The interface the plugin exposes to the game: "TestInterface", version 1.
+    const int kTestInterface = 42;
+
+    const void* GetInterface(const char* name, AmUInt32 version, AmSize size)
+    {
+        if (std::strcmp(name, "TestInterface") != 0 || version != 1 || size < sizeof(int))
+            return nullptr;
+
+        return &kTestInterface;
+    }
+
     const PluginDescriptor kDescriptor = {
         .abiVersion = AM_PLUGIN_ABI_VERSION,
         .structSize = sizeof(PluginDescriptor),
@@ -61,6 +73,7 @@ namespace
         .license = "Apache License, Version 2.0",
         .Register = Register,
         .Unregister = Unregister,
+        .GetInterface = GetInterface,
     };
 } // namespace
 

@@ -341,6 +341,32 @@ namespace SparkyStudios::Audio::Amplitude
             return false;
         }
 
+        const void* GetInterface(const AmString& plugin, const AmString& name, AmUInt32 version, AmSize size)
+        {
+            if (plugin.empty() || name.empty() || version == 0 || size == 0)
+                return nullptr;
+
+            std::lock_guard lock(RegistryMutex());
+
+            const RegisteredPlugin* registered = FindByName(plugin.c_str());
+            if (registered == nullptr || registered->descriptor->GetInterface == nullptr)
+                return nullptr;
+
+            const PluginDescriptor* descriptor = registered->descriptor;
+            try
+            {
+                return descriptor->GetInterface(name.c_str(), version, size);
+            } catch (const std::exception& e)
+            {
+                amLogError("The plugin '%s' threw an exception from GetInterface: %s", descriptor->name, e.what());
+            } catch (...)
+            {
+                amLogError("The plugin '%s' threw an exception from GetInterface.", descriptor->name);
+            }
+
+            return nullptr;
+        }
+
         AmVoidPtr FindLibrary(const AmOsString& path)
         {
             std::lock_guard lock(RegistryMutex());
