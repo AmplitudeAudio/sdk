@@ -162,7 +162,7 @@ All notable changes to the Amplitude Audio SDK are recorded here. The format fol
   the version of your macOS or of your iOS SDK. Dependencies you installed before must be built again with
   `xmake require --force`.
 - The SDK requires FlatBuffers 26.12.11. Install the same version of `flatc`: its generated code only compiles with the
-  matching library.
+  matching library. If xmake does not find that version, update its package list with `xmake repo -u`.
 - `Driver::GetDeviceDescription` and `Amplimix::GetDeviceDescription` return a copy, because the thread of the audio device
   can change the description at any time. A closed MiniAudio device always reports the `Closed` state.
 - `EnumerateDevices` of the MiniAudio driver reports the sample rate, channels and format of each device when the system gives them,
