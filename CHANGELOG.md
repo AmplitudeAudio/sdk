@@ -7,6 +7,30 @@ All notable changes to the Amplitude Audio SDK are recorded here. The format fol
 
 ### Changed
 
+- **HRTF sounds are rendered once (re-level existing mixes).** The default and surround pipelines played them on the
+  speaker panning path and on the ambisonic path at the same time. `SpeakerPanning` now skips HRTF sounds when the
+  pipeline has an `AmbisonicPanning` node, and in both pipelines that node takes the obstructed sound with its
+  environment effects. Projects with their own copy of these pipelines should connect `AmbisonicPanning` the same way.
+- **The master gain is applied once (re-level existing mixes).** It was applied by the buses and again by the mixer, so
+  `SetMasterGain(0.5)` played at 0.25. A mix that uses a master gain other than 0 or 1 is louder than before, or quieter
+  when that gain is above 1. `Bus::GetFinalGain()` no longer includes it.
+- When several buses duck the same bus, the lowest target gain applies. The last bus in the list used to replace the
+  others. If some of them raise the gain instead, the highest of those gains also applies.
+- The final mix stays within full scale: above it, all channels share a gain that drops at once, then recovers smoothly
+  with a 100 ms time constant. A mix that never goes above full scale is not modified. The after-mix callback still sees
+  the unlimited mix.
+- **`AmplimixLayer::GetRoomGain()` (new pure virtual; source-breaking for implementers).** The entity, listener and room of
+  an `AmplimixLayer` are now copies made once per frame for the audio thread. A node must read them, and the room gain,
+  from its layer: `GetChannel()` belongs to the game thread.
+- `EffectInstance::ApplyParameters()` (new virtual) hands the parameters an RTPC changed over to the filter. A node that
+  runs the filter of an effect instance itself calls it before processing.
+- Unloading a sound bank no longer waits for the sounds it stops: they fade out on their own.
+- An environment loses its effect when the bank of that effect is unloaded. An RTPC stays until nothing uses it anymore.
+- `AmplimixLayer::GetSampleRate()` returns the output sample rate, which is the rate of the audio nodes process.
+- The default memory manager commits about 7 MiB up front instead of about 449 MiB, and uses the system allocator past
+  it.
+- The vendored `lebedev-quadrature` library is replaced with the SDK's own sphere quadrature rules.
+
 - **New plugin entry point (an ABI break for every plugin).** A plugin now defines one `PluginDescriptor` (name,
   version, metadata, `Register` and `Unregister`) and exposes it with `AM_DEFINE_PLUGIN`. The engine reads it from the
   single `AmGetPluginDescriptor` export instead of probing `RegisterPlugin`, `UnregisterPlugin`, `PluginName`,
@@ -68,8 +92,8 @@ All notable changes to the Amplitude Audio SDK are recorded here. The format fol
   `core_engine` tests in a debug build (`AmbisonicBinauralizer::Configure`: 9871 to 143), an estimated 1.3 ms per voice from
   about 15 ms; binaural decoding fell from 8.1% to 3.8% of the mix time.
 
-- `AmbisonicSpeakerDecoder` decodes with AllRAD (ITU-R BS.2127 style): the sound field is decoded onto a 1202-point
-  Lebedev grid and each direction is panned with the speaker pan law, extended to the sphere with imaginary poles, then
+- `AmbisonicSpeakerDecoder` decodes with AllRAD (ITU-R BS.2127 style): the sound field is decoded onto a dense
+  grid of directions and each direction is panned with the speaker pan law, extended to the sphere with imaginary poles, then
   split in two bands by the ambisonic shelf filter with energy-matched max-rE above the crossover. Decoders are built
   once per output layout and order and shared by every voice. On 5.1 at third order, the loudness spread over a full
   orbit falls from 10.7 dB (single band) to 1.8 dB (high band), and a front-left source now reaches Ls about 6.8 dB more
@@ -85,6 +109,12 @@ All notable changes to the Amplitude Audio SDK are recorded here. The format fol
   instead of ending the sound.
 
 ### Added
+
+- **Output formats.** `output.format` accepts `UInt8`, `Int16`, `Int24` and `Int32` besides `Float32`, and `Default` takes
+  the native format of the device. The engine still mixes in 32-bit floats, and converts the final mix before giving it to
+  the driver, with dither for the 8 and 16-bit formats. Other values than `Float32` wrote past the device buffer before.
+- `Amplimix::MixInterleaved()` fills a driver's buffer with the mix in the requested format. It is a new virtual at the end
+  of the interface; `Mix()` still gives the 32-bit float mix, one buffer per channel.
 
 - **Statically linked plugins, on every platform.** Build a plugin with `AM_BUILDSYSTEM_STATIC_PLUGIN` and the same
   `AM_DEFINE_PLUGIN` registers it at static initialization; the game writes `AM_STATIC_LINK_PLUGIN(Name)` once and
@@ -117,6 +147,70 @@ All notable changes to the Amplitude Audio SDK are recorded here. The format fol
 
 ### Fixed
 
+- Optimized GCC builds no longer lose or misplace channels, entities, listeners and rooms: the internal lists relied on
+  undefined behavior.
+- The audio thread no longer reads entities, listeners, rooms, environments and effects while the game changes them, and
+  no longer allocates effect instances.
+- A sound that takes the channel of another one, when none is free, no longer inherits its collection, entity or
+  scheduled commands. Handles to the previous sound no longer control it, and the previous sound fires its Stop event. The
+  `m_source` of an event is null when the channel plays another sound by then.
+- `Play` can be called from an event callback when no channel is free, even if it takes the channel of that event.
+- A sound shared by two banks loads when the first of them is unloaded before its files are.
+- `Driver::GetDeviceDescription` and `Amplimix::GetDeviceDescription` return a copy, because the thread of the audio device
+  can change the description at any time. A closed MiniAudio device always reports the `Closed` state.
+- `EnumerateDevices` of the MiniAudio driver reports the sample rate, channels and format of each device when the system gives them,
+  and lists the devices connected since the last call. It fails when the driver is closed.
+- The MiniAudio driver releases the device even when it fails to stop, and everything else when it fails to open. Without any
+  audio system, the engine uses its own null driver instead of the one of miniaudio.
+- `Amplimix::SetAfterMixCallback` and the device notification callback can be changed while the audio device is running.
+- Unloading a sound bank while its collections play no longer freezes the game for up to 2 seconds each, and fires their
+  Stop events.
+- Unloading a sound bank, or quitting, while sound files are being loaded no longer leaves the loading threads with freed
+  sounds. Loading another bank meanwhile is safe too.
+- A sound no longer follows a freed RTPC, or reads a freed attenuation, after their bank is unloaded.
+- A sound bank that fails to load from memory no longer corrupts the list of banks. Loading a bank again returns its id.
+- Effect instances are released with their sound instead of accumulating.
+- A `ChannelInstance` whose instance was removed no longer reads freed memory.
+- `Thread::AwaitablePoolTask::Await` returns when the task was executed before the call, instead of waiting forever.
+- `AmDitherReal32` stays within the requested range.
+- `Thread::Terminate` no longer leaks memory on Linux, macOS and iOS.
+- `DefaultMemoryAllocator` can be created without buckets; every block then comes from the system allocator.
+- A voice that cannot start no longer crashes the engine: its sound instance was destroyed recursively. New voices also
+  step over the mixer layers still held by long-lived ones, which refused a start every 4096 voices.
+- Stereo output no longer needs a device buffer aligned for AVX.
+- `Reflections` no longer writes past its buffers on outputs that are not stereo, and uses the output sample rate.
+- `Stop` and `Pause` called right after `Play`, before the sound starts on the next frame, are no longer lost, whether
+  they are immediate or scheduled on the audio clock.
+- A `Stop`, `Pause` or start scheduled on the audio clock is no longer lost or carried out early when the channel is
+  virtual at the time, or becomes virtual and real again before that frame.
+- A device that opens but does not start is closed, instead of being reused with the mixer of a previous run.
+- The methods of an invalid `Channel`, `ChannelInstance`, `Entity`, `Listener`, `Environment`, `Room` or `Bus` do nothing
+  or return default values instead of crashing, so the result of a refused `Play` or of a `FindBus` with an unknown name
+  can be used as is. Play events ignore the sounds that were refused.
+- Virtual channels no longer take a real channel from a louder sound every frame when there are more sounds than real
+  channels.
+- Muting a bus silences its child buses.
+- One play request on a `PlayAll` collection plays all its sounds, once each, as documented. The channel stopped after the
+  first sound. The sequence scheduler also skips the sounds a playback already had, so overlapping playbacks of one
+  collection each get all of them, and a sound that cannot start no longer ends the playback.
+- A collection or switch container played while no real channel is free, or while the engine is paused, is no longer
+  dropped: it can take the channel of a sound with a lower priority, or start when the engine resumes. The same goes for
+  one that lost its real channel while paused, when it is resumed.
+- A `Stop` or `Pause` scheduled on the audio clock also applies to the sounds a collection or a switch container starts
+  before that frame, and a switch change no longer fires its Stop event early.
+- A sound that ends while a switch change fades it out no longer stops the sounds of the new state.
+- `Pause` right after `Stop` no longer brings the channel back as a paused one.
+- A sound with a finite loop count keeps the number of passes it has left when it is paused while virtual.
+- `Engine::StopAll()` stops virtual channels, and `Channel::Pause()` pauses them.
+- Sounds without spatialization play without a listener.
+- An RTPC has its default value as soon as it is loaded.
+- The sounds of a removed entity stay where it was, instead of moving to the origin.
+- Quad, 5.1 and 7.1 assets play; they were refused when loaded.
+- WAV files with other chunks before `fmt `, such as Broadcast WAV files, are recognized.
+- An environment without a zone has no effect, instead of crashing the engine.
+- HRTF sounds played without an entity are attenuated with distance.
+- Pausing and resuming the engine fades the output instead of cutting it.
+- The engine can be initialized again after it was deinitialized while paused.
 - `Engine::LoadPlugin` no longer lets `dylib` exceptions escape when a library cannot be opened or misses its entry
   point, and no longer leaks the library when loading fails.
 
