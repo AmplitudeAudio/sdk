@@ -57,7 +57,7 @@ jobs:
       # The version must match the FlatBuffers library xmake.lua requires.
       - name: Install flatc
         run: |
-          curl -L -o flatc.zip "https://github.com/google/flatbuffers/releases/download/v25.12.19/Mac.flatc.binary.zip"
+          curl -L -o flatc.zip "https://github.com/google/flatbuffers/releases/download/v26.12.11/Mac.flatc.binary.zip"
           unzip flatc.zip -d flatc
           chmod +x flatc/flatc
           sudo mv flatc/flatc /usr/local/bin/
@@ -275,7 +275,7 @@ jobs:
       # The version must match the FlatBuffers library xmake.lua requires.
       - name: Install flatc
         run: |
-          curl -L -o flatc.zip "https://github.com/google/flatbuffers/releases/download/v25.12.19/Linux.flatc.binary.g++-13.zip"
+          curl -L -o flatc.zip "https://github.com/google/flatbuffers/releases/download/v26.12.11/Linux.flatc.binary.g++-13.zip"
           unzip flatc.zip -d flatc
           chmod +x flatc/flatc
           sudo mv flatc/flatc /usr/local/bin/
