@@ -439,6 +439,9 @@ jobs:
       - name: Configure
         run: |
           xmake f -y -a ${{ matrix.config.arch }} -p ${{ matrix.config.plat }} -m coverage ${{ matrix.config.toolchain && format('--toolchain={0}', matrix.config.toolchain) || '' }} ${{ matrix.config.minver && format('--target_minver={0}', matrix.config.minver) || '' }} --build_samples=n --build_tools=y --unit_tests=y --build_assets=y
+        env:
+          # xmake does not pass the minimum version to the macOS packages it builds with CMake.
+          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.config.plat == 'macosx' && matrix.config.minver || '' }}
 
       - name: Build
         run: xmake b -y amplitude_tests amplitude_tests_shared
@@ -566,6 +569,9 @@ jobs:
       # The memory statistics are what the tests checking that the audio thread never allocates read.
       - name: Configure
         run: xmake f -y -a ${{ matrix.config.arch }} -p ${{ matrix.config.plat }} -m release ${{ matrix.config.toolchain && format('--toolchain={0}', matrix.config.toolchain) || '' }} ${{ matrix.config.minver && format('--target_minver={0}', matrix.config.minver) || '' }} --memory_stats=y --build_samples=n --build_tools=y --unit_tests=y --build_assets=y
+        env:
+          # xmake does not pass the minimum version to the macOS packages it builds with CMake.
+          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.config.plat == 'macosx' && matrix.config.minver || '' }}
 
       - name: Build
         run: xmake b -y amplitude_tests amplitude_tests_shared

@@ -209,6 +209,8 @@ jobs:
         run: |
           xmake f -y -a ${{ matrix.config.arch }} -p ${{ matrix.config.plat }} -m ${{ matrix.build_type }} ${{ matrix.config.toolchain && format('--toolchain={0}', matrix.config.toolchain) || '' }} ${{ matrix.config.minver && format('--target_minver={0}', matrix.config.minver) || '' }} --build_samples=n --build_tools=${{ matrix.config.plat == 'android' && 'n' || 'y' }} --unit_tests=n --build_assets=n
         env:
+          # xmake does not pass the minimum version to the macOS packages it builds with CMake.
+          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.config.plat == 'macosx' && matrix.config.minver || '' }}
           AM_SDK_PATH: "${{ steps.sdk_path.outputs.path }}/sdk"
           AM_SDK_PLATFORM: "${{ matrix.config.arch }}-${{ matrix.config.plat }}"
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
