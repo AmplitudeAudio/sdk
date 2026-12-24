@@ -14,10 +14,11 @@
 
 #include <Fidelity/AssetGenerator.h>
 
-#include <charconv>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <iterator>
+#include <limits>
 #include <sstream>
 
 #include <Fidelity/Wav.h>
@@ -61,13 +62,13 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
             return true;
         }
 
-        /// The shortest decimal that reads back as @p value. An ostream's default precision is six significant digits,
-        /// which would rewrite the number the engine then loads.
+        /// A decimal that reads back as @p value. An ostream's default precision is six significant digits, which would
+        /// rewrite the number the engine then loads. std::to_chars needs macOS 13.3 for floating point values.
         std::string JsonNumber(double value)
         {
-            char buffer[64];
-            const auto [end, error] = std::to_chars(buffer, buffer + sizeof(buffer), value);
-            return error == std::errc{} ? std::string(buffer, end) : "0";
+            std::ostringstream text;
+            text << std::setprecision(std::numeric_limits<double>::max_digits10) << value;
+            return text.str();
         }
 
         std::string CurveJson(double y0, double y1)
