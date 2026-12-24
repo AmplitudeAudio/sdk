@@ -117,14 +117,7 @@ namespace SparkyStudios::Audio::Amplitude
         // Only parameters change here; the reverb's delay lines keep their tail across blocks.
         UpdateRoomParameters(room);
 
-        const Channel& channel = layer->GetChannel();
-        if (!channel.Valid() || channel.GetState() == nullptr)
-        {
-            MuteTail();
-            return nullptr;
-        }
-
-        const AmReal32 roomGain = channel.GetState()->GetRoomGain(room.GetId());
+        const AmReal32 roomGain = layer->GetRoomGain();
 
         if (roomGain < kEpsilon)
         {

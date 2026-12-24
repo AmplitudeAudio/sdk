@@ -15,7 +15,6 @@
 #include <SparkyStudios/Audio/Amplitude/Amplitude.h>
 #include <Mixer/Nodes/ReverbNode.h>
 #include <Core/RoomInternalState.h>
-#include <Core/Playback/ChannelInternalState.h>
 
 #include "NodeTestCase.h"
 #include "TestRegistry.h"
@@ -61,15 +60,8 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(room.Valid());
             AM_EXPECT(room.GetVolume() > 0.0f);
 
-            ChannelInternalState channelState;
-            channelState.SetRoomGain(room.GetId(), 1.0f);
-
-            Channel channel(&channelState);
-            AM_EXPECT(channel.Valid());
-            AM_EXPECT(channelState.GetRoomGain(room.GetId()) > 0.0f);
-
             GetMockLayer().SetRoom(room);
-            GetMockLayer().SetChannel(channel);
+            GetMockLayer().SetRoomGain(1.0f);
 
             // Room parameters are adapted from geometry on the next Process()
             instance->Reset();

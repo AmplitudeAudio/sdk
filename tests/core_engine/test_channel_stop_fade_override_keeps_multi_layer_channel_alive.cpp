@@ -92,7 +92,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
             // While either voice still renders its stop fade, the channel stays FadingOut, is not recycled and has not
             // fired Stop yet.
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
             AM_EXPECT(
                 mixer.GetVoiceState(channelId, layer0MixerId) != eVoiceState::Idle ||
                 mixer.GetVoiceState(channelId, layer1MixerId) != eVoiceState::Idle);
@@ -110,7 +110,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 }));
             AM_EXPECT(WaitUntil([&]() { return state->Stopped(); }));
 
-            amEngine->WaitUntilFrames(10);
+            AdvanceFrames(10);
             AM_EXPECT_EQ(1, stops.load());
         }
     };

@@ -74,14 +74,14 @@ namespace SparkyStudios::Audio::Amplitude
                     {
                         targetGain *= attenuation->GetGain(location, layer->GetOrientation(), listener);
                     }
-                    else if (spatialization == eSpatialization_Position)
+                    else if (spatialization == eSpatialization_Position || spatialization == eSpatialization_HRTF)
                     {
                         // Position-based spatialization, or HRTF-based spatialization without entity
                         targetGain *= attenuation->GetGain(location, listener);
                     }
                 }
             }
-            else
+            else if (spatialization != eSpatialization_None)
             {
                 // No sound without listener on an attenuated source
                 targetGain = 0.0f;

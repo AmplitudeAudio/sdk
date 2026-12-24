@@ -79,6 +79,9 @@ namespace SparkyStudios::Audio::Amplitude
         /**
          * @brief Checks whether this environment has been initialized.
          *
+         * Calling the other methods of an environment that is not valid is safe: setters do nothing, and getters return
+         * default values.
+         *
          * @return @c true if this environment is initialized, @c false otherwise.
          */
         [[nodiscard]] bool Valid() const;
@@ -188,6 +191,9 @@ namespace SparkyStudios::Audio::Amplitude
 
         /**
          * @brief Sets the zone for this environment.
+         *
+         * The zone gives the environment its location and orientation. Until it is set, the environment has no effect, and
+         * @c SetLocation() and @c SetOrientation() do nothing.
          *
          * @param[in] zone The environment's zone.
          *

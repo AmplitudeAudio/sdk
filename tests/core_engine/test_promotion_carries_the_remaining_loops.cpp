@@ -48,7 +48,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 scenario, amEngine->GetSoundHandle("test_sound_06"), finite,
                 [](AmUInt64 frames)
                 {
-                    amEngine->WaitUntilFrames(frames);
+                    AdvanceFrames(frames);
                 });
 
             AM_EXPECT(ready);
@@ -82,7 +82,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 },
                 1500));
 
-            amEngine->WaitUntilFrames(10);
+            AdvanceFrames(10);
             AM_EXPECT_EQ(1, counter.ended.load());
 
             // Three passes in total, give or take the steal fade and scheduling.

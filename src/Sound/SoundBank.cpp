@@ -119,13 +119,17 @@ namespace SparkyStudios::Audio::Amplitude
         return true;
     }
 
-    static bool InitializeSound(const AmOsString& filename, const EngineImpl* engine, AmSoundID& outId)
+    static bool InitializeSound(const AmOsString& filename, const EngineImpl* engine, std::vector<SoundImpl*>& pendingSounds)
     {
         // Find the ID
         if (SoundHandle handle = engine->GetSoundHandleFromFile(filename))
         {
             // We've seen this id before, update it
-            static_cast<SoundImpl*>(handle)->GetRefCounter()->Increment();
+            auto* sound = static_cast<SoundImpl*>(handle);
+            sound->GetRefCounter()->Increment();
+
+            // The bank that loaded it may be unloaded before it loads its files.
+            pendingSounds.push_back(sound);
         }
         else
         {
@@ -148,10 +152,10 @@ namespace SparkyStudios::Audio::Amplitude
             sound->AcquireReferences(engine->GetState());
             sound->GetRefCounter()->Increment();
 
+            pendingSounds.push_back(sound.get());
+
             engine->GetState()->sound_map[id] = std::move(sound);
             engine->GetState()->sound_id_map[filename] = id;
-
-            outId = id;
         }
 
         return true;
@@ -281,7 +285,7 @@ namespace SparkyStudios::Audio::Amplitude
             const AmOsString& filePath = fs->Join({ AM_OS_STRING("rtpc"), filename });
 
             // This is a new rtpc, load it and update it.
-            auto rtpc = ampoolunique(eMemoryPoolKind_Engine, RtpcImpl);
+            auto rtpc = ampoolshared(eMemoryPoolKind_Engine, RtpcImpl);
             if (!rtpc->LoadDefinitionFromPath(filePath, engine->GetState()))
             {
                 return false;
@@ -555,20 +559,23 @@ namespace SparkyStudios::Audio::Amplitude
         return &_refCounter;
     }
 
+    std::vector<SoundImpl*> SoundBank::TakePendingSounds()
+    {
+        std::vector<SoundImpl*> sounds = std::exchange(_pendingSoundsToLoad, {});
+        std::erase_if(
+            sounds,
+            [](SoundImpl* sound)
+            {
+                return !sound->RequestLoad();
+            });
+
+        return sounds;
+    }
+
     void SoundBank::LoadSoundFiles(const Engine* engine)
     {
-        const auto* engineImpl = static_cast<const EngineImpl*>(engine);
-
-        while (!_pendingSoundsToLoad.empty())
-        {
-            const auto id = _pendingSoundsToLoad.front();
-            _pendingSoundsToLoad.pop();
-
-            if (!engineImpl->GetState()->sound_map.contains(id))
-                continue;
-
-            engineImpl->GetState()->sound_map[id]->Load(engineImpl->GetFileSystem());
-        }
+        for (SoundImpl* sound : TakePendingSounds())
+            sound->Load(engine->GetFileSystem());
     }
 
     bool SoundBank::InitializeInternal(Engine* engine)
@@ -612,10 +619,8 @@ namespace SparkyStudios::Audio::Amplitude
         // Load each Sound named in the sound bank.
         for (flatbuffers::uoffset_t i = 0; success && i < definition->sounds()->size(); ++i)
         {
-            AmSoundID id = kAmInvalidObjectId;
             AmString filename = definition->sounds()->Get(i)->str();
-            success &= InitializeSound(AM_STRING_TO_OS_STRING(filename), engineImpl, id);
-            _pendingSoundsToLoad.push(id);
+            success &= InitializeSound(AM_STRING_TO_OS_STRING(filename), engineImpl, _pendingSoundsToLoad);
         }
 
         // Load each Collection named in the sound bank.

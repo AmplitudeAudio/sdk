@@ -219,7 +219,7 @@ namespace SparkyStudios::Audio::Amplitude
         }
 
         _format = _decoder->GetFormat();
-        _loaded = true;
+        _loaded.store(true, std::memory_order_release);
     }
 
     const RtpcValue& SoundImpl::GetGain() const
@@ -389,6 +389,7 @@ namespace SparkyStudios::Audio::Amplitude
         , _channel(nullptr)
         , _parent(parent)
         , _collection(nullptr)
+        , _holdsAttenuation(false)
         , _effect(effect)
         , _effectInstance(nullptr)
         , _decoder(nullptr)
@@ -406,9 +407,9 @@ namespace SparkyStudios::Audio::Amplitude
         {
             const auto filename = _parent->GetPath();
 
-            if (_parent->_codec == nullptr)
+            if (!_parent->IsLoaded())
             {
-                amLogError("Cannot load the sound: unable to find codec for '" AM_OS_CHAR_FMT "'.", filename.c_str());
+                amLogError("Cannot stream '" AM_OS_CHAR_FMT "': the sound file is not loaded.", filename.c_str());
                 return;
             }
 
@@ -433,7 +434,11 @@ namespace SparkyStudios::Audio::Amplitude
             {
                 const auto& attenuations = state->attenuation_map;
                 if (const auto it = attenuations.find(_settings.m_attenuationID); it != attenuations.end())
+                {
                     _settings.m_attenuation = it->second.get();
+                    it->second->GetRefCounter()->Increment();
+                    _holdsAttenuation = true;
+                }
             }
         }
     }
@@ -446,6 +451,12 @@ namespace SparkyStudios::Audio::Amplitude
     void SoundInstance::Load()
     {
         AMPLITUDE_ASSERT(Valid());
+
+        if (!_parent->IsLoaded())
+        {
+            amLogError("Could not load a sound instance. The file of sound '%s' is not loaded.", _parent->GetName().c_str());
+            return;
+        }
 
         const AmUInt16 channels = _parent->_format.GetNumChannels();
         const AmUInt64 frames = _parent->_format.GetFramesCount();
@@ -461,6 +472,9 @@ namespace SparkyStudios::Audio::Amplitude
         else
         {
             chunk = _parent->AcquireSoundData();
+            if (chunk == nullptr)
+                return; // Already logged.
+
             data = SoundData::CreateSound(_parent->_format, chunk, frames, this);
         }
 
@@ -537,13 +551,15 @@ namespace SparkyStudios::Audio::Amplitude
     {
         AMPLITUDE_ASSERT(Valid());
 
-        if (_userData != nullptr)
+        if (auto* data = static_cast<SoundData*>(std::exchange(_userData, nullptr)); data != nullptr)
         {
-            SoundData::Destroy(static_cast<SoundData*>(_userData), _parent->_stream);
+            // The data owns this instance: without this, deleting it would delete the instance a second time.
+            AM_UNUSED(data->sound.release());
+
+            SoundData::Destroy(data, _parent->_stream);
             _parent->ReleaseSoundData();
         }
 
-        _userData = nullptr;
         _effectInstance = nullptr;
 
         if (_parent->_stream && _decoder != nullptr)
@@ -552,7 +568,12 @@ namespace SparkyStudios::Audio::Amplitude
         _decoder = nullptr;
 
         if (auto state = amEngine->GetState())
+        {
+            if (std::exchange(_holdsAttenuation, false))
+                DereferenceAttenuation(state, _settings.m_attenuationID);
+
             DereferenceSound(state, _parent->GetId());
+        }
         else
             _parent->GetRefCounter()->Decrement();
 

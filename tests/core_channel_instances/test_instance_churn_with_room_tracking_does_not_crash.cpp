@@ -37,7 +37,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(entity.Valid());
 
             Channel channel = amEngine->Play(footsteps, entity);
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
             AM_EXPECT(channel.Valid());
 
             channel.EnableInstancing(eChannelInstanceMode_Separate);

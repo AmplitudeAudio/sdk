@@ -17,7 +17,9 @@
 #ifndef _AM_IMPLEMENTATION_SOUND_SOUND_H
 #define _AM_IMPLEMENTATION_SOUND_SOUND_H
 
+#include <atomic>
 #include <functional>
+#include <utility>
 
 #include <SparkyStudios/Audio/Amplitude/Core/Codec.h>
 #include <SparkyStudios/Audio/Amplitude/Core/Playback/Channel.h>
@@ -296,8 +298,27 @@ namespace SparkyStudios::Audio::Amplitude
             return _format;
         }
 
+        /**
+         * @brief Checks whether the sound file is loaded. It can be called while a thread is loading it.
+         */
+        [[nodiscard]] AM_INLINE bool IsLoaded() const
+        {
+            return _loaded.load(std::memory_order_acquire);
+        }
+
+        /**
+         * @brief Asks for the sound file to be loaded (game thread).
+         *
+         * @return @c true the first time, @c false when another sound bank already asked for it.
+         */
+        [[nodiscard]] AM_INLINE bool RequestLoad()
+        {
+            return !std::exchange(_loadRequested, true);
+        }
+
     private:
-        bool _loaded;
+        bool _loadRequested = false;
+        std::atomic<bool> _loaded; // Set by a loading thread, once everything else it loads is there.
 
         std::shared_ptr<Codec> _codec;
         std::shared_ptr<Codec::Decoder> _decoder;
@@ -482,6 +503,7 @@ namespace SparkyStudios::Audio::Amplitude
         RealChannel* _channel;
         SoundImpl* _parent;
         const CollectionImpl* _collection;
+        bool _holdsAttenuation; // The voice reads the attenuation until it ends, whatever is unloaded meanwhile.
         const EffectImpl* _effect;
         std::shared_ptr<EffectInstance> _effectInstance;
         std::shared_ptr<Codec::Decoder> _decoder;

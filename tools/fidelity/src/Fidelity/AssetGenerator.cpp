@@ -30,6 +30,13 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
         constexpr std::uint64_t kSoundBankId = 910;
         constexpr std::uint64_t kGlideRtpcId = 9101;
         constexpr std::uint64_t kSpreadRtpcId = 9102;
+        constexpr std::uint64_t kPlayAllCollectionId = 9201;
+        constexpr std::uint64_t kSwitchContainerId = 9202;
+        constexpr std::uint64_t kSwitchId = 9203;
+        constexpr std::uint64_t kFirstSwitchStateId = 9204;
+        constexpr std::uint64_t kSecondSwitchStateId = 9205;
+        constexpr std::uint64_t kPlayAllWithBrokenSoundId = 9206;
+        constexpr std::uint64_t kOneShotSwitchContainerId = 9207;
 
         bool WriteIfChanged(const std::filesystem::path& path, std::string_view content)
         {
@@ -86,7 +93,10 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
                  << "  \"driver\": \"offline\",\n"
                  << "  \"output\": { \"frequency\": " << variant.outputRate << ", \"buffer_size\": " << variant.channels * variant.blockSize
                  << ", \"format\": \"Float32\", \"channels\": \""
-                 << (variant.channels == 8 ? "Surround_7_1" : variant.channels == 6 ? "Surround_5_1" : "Stereo") << "\" },\n"
+                 << (variant.channels == 8       ? "Surround_7_1"
+                         : variant.channels == 6 ? "Surround_5_1"
+                                                 : "Stereo")
+                 << "\" },\n"
                  << "  \"mixer\": { \"panning_mode\": \"" << (variant.ambisonic ? "BinauralHighQuality" : "Stereo")
                  << "\", \"active_channels\": 50, \"virtual_channels\": 100, "
                  << "\"pipeline\": \"" << Pipeline(variant) << "\" },\n"
@@ -103,16 +113,19 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
             return json.str();
         }
 
-        std::string SoundJson(std::uint64_t id, const StimulusSpec& spec, bool streamed)
+        std::string SoundJson(std::uint64_t id, const StimulusSpec& spec, bool streamed, std::uint64_t bus = 1, int loopCount = 0)
         {
-            const bool loop = spec.kind == StimulusKind::LoopSine;
+            const bool loop = loopCount > 0 || spec.kind == StimulusKind::LoopSine;
+            if (loop && loopCount == 0)
+                loopCount = 1000;
+
             std::ostringstream json;
             json << "{\"id\":" << id << ",\"name\":\"" << SoundName(spec, streamed) << "\",\"effect\":0,"
                  << "\"gain\":{\"kind\":\"Static\",\"value\":1},\"pitch\":{\"kind\":\"Static\",\"value\":" << JsonNumber(spec.pitch)
-                 << "},\"bus\":1,"
+                 << "},\"bus\":" << bus << ","
                  << "\"priority\":{\"kind\":\"Static\",\"value\":1},\"spatialization\":0,\"attenuation\":0,\"scope\":0,"
                  << "\"fader\":\"Linear\",\"stream\":" << (streamed ? "true" : "false")
-                 << ",\"loop\":{\"enabled\":" << (loop ? "true" : "false") << ",\"loop_count\":" << (loop ? 1000 : 0) << "},"
+                 << ",\"loop\":{\"enabled\":" << (loop ? "true" : "false") << ",\"loop_count\":" << loopCount << "},"
                  << "\"near_field_gain\":{\"kind\":\"Static\",\"value\":0},\"path\":\"fidelity/" << spec.name << ".wav\"}\n";
             return json.str();
         }
@@ -169,6 +182,83 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
                  << "\"start\":{\"x\":0,\"y\":0},\"end\":{\"x\":1,\"y\":360},\"fader\":\"Linear\"}]}}}}\n";
             return json.str();
         }
+
+        StimulusSpec ToneSpec(std::string name, std::uint16_t channels, double frequencyHz)
+        {
+            StimulusSpec spec;
+            spec.name = std::move(name);
+            spec.channels = channels;
+            spec.durationSeconds = kToneSeconds;
+            spec.frequencyHz = frequencyHz;
+            return spec;
+        }
+
+        /// Sounds of the behaviour tests. Not part of StimulusCatalog(), so no scenario gains rows. The first two are the
+        /// play-all collection's.
+        const std::vector<StimulusSpec>& ToneSpecs()
+        {
+            static const std::vector<StimulusSpec> specs{
+                ToneSpec("tone_a", 1, 500.0),          ToneSpec("tone_b", 1, 2000.0),         ToneSpec("tone_quad", 4, 997.0),
+                ToneSpec("tone_surround51", 6, 997.0), ToneSpec("tone_surround71", 8, 997.0), ToneSpec("tone_three_channels", 3, 997.0),
+                ToneSpec("tone_looped", 1, 500.0),
+            };
+            return specs;
+        }
+
+        std::string PlayAllCollectionJson(std::uint64_t id, const char* name, const std::vector<std::uint64_t>& soundIds)
+        {
+            const auto entry = [](std::uint64_t sound)
+            {
+                return "{\"sound\":" + std::to_string(sound) +
+                    ",\"gain\":{\"kind\":\"Static\",\"value\":1},\"pitch\":{\"kind\":\"Static\",\"value\":1}}";
+            };
+
+            std::string types;
+            std::string entries;
+            for (const std::uint64_t sound : soundIds)
+            {
+                types += std::string(types.empty() ? "" : ",") + "\"Sequence\"";
+                entries += (entries.empty() ? "" : ",") + entry(sound);
+            }
+
+            std::ostringstream json;
+            json << "{\"id\":" << id << ",\"name\":\"" << name << "\",\"effect\":0,"
+                 << "\"gain\":{\"kind\":\"Static\",\"value\":1},\"pitch\":{\"kind\":\"Static\",\"value\":1},"
+                 << "\"bus\":1,\"priority\":{\"kind\":\"Static\",\"value\":1},\"spatialization\":0,\"attenuation\":0,\"scope\":0,"
+                 << "\"fader\":\"Linear\",\"sounds_type\":[" << types << "],\"sounds\":[" << entries << "],\"play_mode\":\"PlayAll\","
+                 << "\"scheduler\":{\"mode\":\"Sequence\",\"config_type\":\"Sequence\",\"config\":{\"end_behavior\":\"Restart\"}}}\n";
+            return json.str();
+        }
+
+        std::string SwitchJson()
+        {
+            std::ostringstream json;
+            json << "{\"id\":" << kSwitchId << ",\"name\":\"" << kSwitchName << "\",\"states\":[{\"id\":" << kFirstSwitchStateId
+                 << ",\"name\":\"" << kFirstSwitchStateName << "\"},{\"id\":" << kSecondSwitchStateId << ",\"name\":\""
+                 << kSecondSwitchStateName << "\"}]}\n";
+            return json.str();
+        }
+
+        std::string SwitchContainerJson(std::uint64_t id, const char* name, std::uint64_t firstSound, std::uint64_t secondSound)
+        {
+            const auto entry = [](std::uint64_t sound, std::uint64_t state)
+            {
+                return "{\"object\":" + std::to_string(sound) +
+                    ",\"continue_between_states\":false,\"fade_in\":{\"duration\":100,\"fader\":\"Linear\"},"
+                    "\"fade_out\":{\"duration\":100,\"fader\":\"Linear\"},\"gain\":{\"kind\":\"Static\",\"value\":1},"
+                    "\"pitch\":{\"kind\":\"Static\",\"value\":1},\"switch_states\":[" +
+                    std::to_string(state) + "]}";
+            };
+
+            std::ostringstream json;
+            json << "{\"id\":" << id << ",\"name\":\"" << name << "\",\"effect\":0,"
+                 << "\"gain\":{\"kind\":\"Static\",\"value\":1},\"pitch\":{\"kind\":\"Static\",\"value\":1},"
+                 << "\"bus\":1,\"priority\":{\"kind\":\"Static\",\"value\":1},\"spatialization\":0,\"attenuation\":0,\"scope\":0,"
+                 << "\"fader\":\"Linear\",\"update_behavior\":\"UpdateOnChange\",\"switch_group\":" << kSwitchId
+                 << ",\"default_switch_state\":" << kFirstSwitchStateId << ",\"entries\":[" << entry(firstSound, kFirstSwitchStateId) << ","
+                 << entry(secondSound, kSecondSwitchStateId) << "]}\n";
+            return json.str();
+        }
     } // namespace
 
     std::vector<ConfigVariant> SurroundConfigVariants()
@@ -219,8 +309,11 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
         const std::filesystem::path sounds = paths.project / "sounds" / "fidelity";
         const std::filesystem::path banks = paths.project / "soundbanks";
         const std::filesystem::path rtpcs = paths.project / "rtpc";
+        const std::filesystem::path collections = paths.project / "collections";
+        const std::filesystem::path switches = paths.project / "switches";
+        const std::filesystem::path containers = paths.project / "switch_containers";
         const std::filesystem::path data = paths.assets / "data" / "fidelity";
-        for (const auto& directory : { sounds, banks, rtpcs, data })
+        for (const auto& directory : { sounds, banks, rtpcs, collections, switches, containers, data })
         {
             std::filesystem::create_directories(directory, error);
             if (error)
@@ -256,10 +349,13 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
 
         std::ostringstream bank;
         // The engine reads every list of a soundbank without a null check, so the empty ones are written explicitly.
-        bank << "{\"id\":" << kSoundBankId << ",\"name\":\"fidelity\",\"switch_containers\":[],\"collections\":[],\"events\":[],"
-             << "\"attenuators\":[],\"switches\":[],"
+        bank << "{\"id\":" << kSoundBankId << ",\"name\":\"fidelity\","
+             << "\"switch_containers\":[\"fidelity.amswitchcontainer\",\"fidelity_one_shot.amswitchcontainer\"],"
+             << "\"collections\":[\"fidelity_play_all.amcollection\",\"fidelity_play_all_broken.amcollection\"],"
+             << "\"events\":[],\"attenuators\":[],\"switches\":[\"fidelity.amswitch\"],"
              << "\"rtpc\":[\"fidelity_pitch.amrtpc\",\"fidelity_spread.amrtpc\"],\"effects\":[],\"sounds\":[";
 
+        std::uint64_t loopSoundId = 0;
         const std::vector<StimulusSpec>& catalog = StimulusCatalog();
         for (std::size_t i = 0; i < catalog.size(); ++i)
         {
@@ -268,6 +364,9 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
             {
                 const std::uint64_t id = kFirstSoundId + 2 * i + (streamed ? 1 : 0);
                 const std::string file = spec.name + (streamed ? "_stream" : "");
+                if (file == "loop_sine_48000")
+                    loopSoundId = id;
+
                 ok = WriteIfChanged(sounds / (file + ".json"), SoundJson(id, spec, streamed)) && ok;
                 bank << (i == 0 && !streamed ? "" : ",") << "\"fidelity/" << file << ".amsound\"";
             }
@@ -283,10 +382,35 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
         ok = WriteIfChanged(sounds / "spread_sweep.json", SpreadSweepJson(kFirstSoundId + 2 * catalog.size() + 2)) && ok;
 
         const StimulusSpec& white = WhiteNoiseSpec();
-        const std::vector<char> whiteWav =
-            EncodeWavFloat32(white.sampleRate, white.channels, RenderStimulusInterleaved(white));
+        const std::vector<char> whiteWav = EncodeWavFloat32(white.sampleRate, white.channels, RenderStimulusInterleaved(white));
         ok = WriteIfChanged(data / (white.name + ".wav"), std::string_view(whiteWav.data(), whiteWav.size())) && ok;
         ok = WriteIfChanged(sounds / "hrtf_noise.json", HrtfNoiseJson(kFirstSoundId + 2 * catalog.size() + 3)) && ok;
+
+        const std::uint64_t firstToneId = kFirstSoundId + 2 * catalog.size() + 4;
+        for (std::size_t i = 0; i < ToneSpecs().size(); ++i)
+        {
+            const StimulusSpec& spec = ToneSpecs()[i];
+            const std::vector<char> wav = EncodeWavFloat32(spec.sampleRate, spec.channels, RenderStimulusInterleaved(spec));
+            ok = WriteIfChanged(data / (spec.name + ".wav"), std::string_view(wav.data(), wav.size())) && ok;
+            const int loopCount = "fidelity." + spec.name == kLoopedToneName ? 3 : 0;
+            ok =
+                WriteIfChanged(sounds / (spec.name + ".json"), SoundJson(firstToneId + i, spec, false, i < 2 ? 2 + i : 1, loopCount)) && ok;
+            bank << ",\"fidelity/" << spec.name << ".amsound\"";
+        }
+
+        const std::string playAll = PlayAllCollectionJson(kPlayAllCollectionId, kPlayAllCollectionName, { firstToneId, firstToneId + 1 });
+        const std::string playAllWithBrokenSound = PlayAllCollectionJson(
+            kPlayAllWithBrokenSoundId, kPlayAllWithBrokenSoundName, { firstToneId, firstToneId + 5, firstToneId + 1 });
+        ok = WriteIfChanged(collections / "fidelity_play_all.json", playAll) && ok;
+        ok = WriteIfChanged(collections / "fidelity_play_all_broken.json", playAllWithBrokenSound) && ok;
+        ok = WriteIfChanged(switches / "fidelity.json", SwitchJson()) && ok;
+
+        const std::uint64_t otherLoopId = kFirstSoundId + 2 * catalog.size();
+        const std::string container = SwitchContainerJson(kSwitchContainerId, kSwitchContainerName, loopSoundId, otherLoopId);
+        const std::string oneShotContainer =
+            SwitchContainerJson(kOneShotSwitchContainerId, kOneShotSwitchContainerName, firstToneId, loopSoundId);
+        ok = WriteIfChanged(containers / "fidelity.json", container) && ok;
+        ok = WriteIfChanged(containers / "fidelity_one_shot.json", oneShotContainer) && ok;
 
         bank << ",\"fidelity/glide.amsound\",\"fidelity/positional_sine.amsound\",\"fidelity/spread_sweep.amsound\","
              << "\"fidelity/hrtf_noise.amsound\"]}\n";

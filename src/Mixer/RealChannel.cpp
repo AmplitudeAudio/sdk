@@ -181,6 +181,10 @@ namespace SparkyStudios::Audio::Amplitude
             return false;
         }
 
+        if (playOptions.commandFrame != kVoiceAsap)
+            _mixer->PostVoiceCommand(
+                _channelId, data.mixerLayerId, playOptions.commandKind, playOptions.commandFade, 0, playOptions.commandFrame);
+
         // A sound that starts on a channel already in separate mode gets its instance pipelines now.
         if (success)
             SyncCurrentInstancePipelines();
@@ -460,6 +464,22 @@ namespace SparkyStudios::Audio::Amplitude
         return kVoiceAsap;
     }
 
+    bool RealChannel::IsLayerStopping(AmUInt32 mixerLayerId) const
+    {
+        for (const auto& [index, data] : _layers)
+            if (data.mixerLayerId == mixerLayerId)
+                return data.stopping;
+
+        return false;
+    }
+
+    void RealChannel::StopMixerLayer(AmUInt32 mixerLayerId)
+    {
+        for (const auto& [index, data] : _layers)
+            if (data.mixerLayerId == mixerLayerId)
+                return FadeOutLayer(index, 0.0);
+    }
+
     void RealChannel::MarkLayerPaused(AmUInt32 mixerLayerId)
     {
         for (auto& [index, data] : _layers)
@@ -575,6 +595,13 @@ namespace SparkyStudios::Audio::Amplitude
 
             _mixer->SetObstruction(_channelId, data.mixerLayerId, obstruction);
         }
+    }
+
+    void RealChannel::PublishScene()
+    {
+        for (const LayerData& data : _layers | std::views::values)
+            if (data.mixerLayerId != 0 && data.mixerLayerId != kAmInvalidObjectId)
+                _mixer->PublishScene(data.startedChannelId, data.mixerLayerId);
     }
 
     void RealChannel::SetOcclusion(AmReal32 occlusion)
@@ -740,7 +767,7 @@ namespace SparkyStudios::Audio::Amplitude
     bool RealChannel::HasSoundingLayers() const
     {
         // Not gated on Valid(): a demoted channel has lost its real channel id but its voices keep releasing on
-        // layers started with the old one, and must not be recycled (Reset() clears the listener they still read).
+        // layers started with the old one.
         if (_mixer == nullptr)
             return false;
 

@@ -231,6 +231,18 @@ namespace SparkyStudios::Audio::Amplitude
         Channel PlayScopedCollection(CollectionHandle handle, const Entity& entity, const AmVector3& location, AmReal32 userGain) const;
         Channel PlayScopedSound(SoundHandle handle, const Entity& entity, const AmVector3& location, AmReal32 userGain) const;
 
+        /**
+         * @brief Starts a channel on the next frame, unless it is stopped or paused before.
+         *
+         * @param[in] channel The channel to start. It must have been given its state id.
+         * @param[in] kind What the channel plays, for the error log.
+         * @param[in] name The name of the played object, for the error log.
+         */
+        void StartOnNextFrame(ChannelInternalState* channel, const char* kind, const AmString& name) const;
+
+        /// Waits for the sound files being loaded: they are loaded into sounds which are about to be released.
+        void WaitForSoundFiles();
+
         static std::mutex _instanceMutex;
 
         // The list of paths in which search for plugins.

@@ -14,7 +14,6 @@
 
 #include <SparkyStudios/Audio/Amplitude/Amplitude.h>
 
-#include <Core/Playback/ChannelInternalState.h>
 #include <Core/RoomInternalState.h>
 #include <Mixer/Nodes/ReverbNode.h>
 
@@ -46,12 +45,8 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             roomState.Update();
             Room room(&roomState);
 
-            ChannelInternalState channelState;
-            channelState.SetRoomGain(room.GetId(), 1.0f);
-            Channel channel(&channelState);
-
             GetMockLayer().SetRoom(room);
-            GetMockLayer().SetChannel(channel);
+            GetMockLayer().SetRoomGain(1.0f);
 
             AudioBuffer impulse(frames, 1);
             impulse[0][0] = 1.0f;
@@ -100,12 +95,8 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             roomState.Update();
             Room room(&roomState);
 
-            ChannelInternalState channelState;
-            channelState.SetRoomGain(room.GetId(), 1.0f);
-            Channel channel(&channelState);
-
             GetMockLayer().SetRoom(room);
-            GetMockLayer().SetChannel(channel);
+            GetMockLayer().SetRoomGain(1.0f);
 
             AudioBuffer impulse(frames, 1);
             impulse[0][0] = 1.0f;
@@ -116,12 +107,12 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT_NOT(processor->Process(&impulse) == nullptr);
 
             // The room leaves: the node skips processing.
-            channelState.SetRoomGain(room.GetId(), 0.0f);
+            GetMockLayer().SetRoomGain(0.0f);
             instance->Reset();
             AM_EXPECT(processor->Process(&silence) == nullptr);
 
             // The room comes back with silent input: the old tail must not replay.
-            channelState.SetRoomGain(room.GetId(), 1.0f);
+            GetMockLayer().SetRoomGain(1.0f);
             instance->Reset();
             const AudioBuffer* out = processor->Process(&silence);
             AM_EXPECT_NOT(out == nullptr);
@@ -133,7 +124,6 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(energy < 1e-9);
 
             GetMockLayer().SetRoom(Room());
-            GetMockLayer().SetChannel(Channel());
             roomList.clear();
         }
     };

@@ -38,6 +38,21 @@ namespace SparkyStudios::Audio::Amplitude
         void Reset();
 
         /**
+         * @brief Makes this state a copy of @p other for the audio thread, without its place in the engine's lists.
+         *
+         * @param[in] other The state to copy. When it is @c nullptr, this state becomes invalid.
+         */
+        void CopyFrom(const ListenerInternalState* other);
+
+        /**
+         * @brief Whether handles to this state are valid: it is one of the engine's, or a copy of one.
+         */
+        [[nodiscard]] AM_INLINE bool IsAlive() const
+        {
+            return _id != kAmInvalidObjectId && (_isCopy || node.in_list());
+        }
+
+        /**
          * @brief Gets the ID of this Listener in the game.
          *
          * @return The game Listener ID.
@@ -184,6 +199,7 @@ namespace SparkyStudios::Audio::Amplitude
 
     private:
         AmListenerID _id;
+        bool _isCopy = false;
 
         AmVector3 _location;
         Orientation _orientation;

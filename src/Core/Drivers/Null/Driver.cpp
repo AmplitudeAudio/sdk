@@ -29,7 +29,8 @@ namespace SparkyStudios::Audio::Amplitude
 
         const auto* data = static_cast<NullDriver*>(param);
 
-        const auto channelsCount = static_cast<AmInt16>(data->GetDeviceDescription().mRequestedOutputChannels);
+        const DeviceDescription description = data->GetDeviceDescription();
+        const auto channelsCount = static_cast<AmInt16>(description.mRequestedOutputChannels);
 
         // Cache engine access outside the loop: Engine::GetInstance() locks a mutex.
         auto* engine = Engine::GetInstance();
@@ -37,7 +38,6 @@ namespace SparkyStudios::Audio::Amplitude
 
         using Clock = std::chrono::steady_clock;
 
-        const auto& description = data->GetDeviceDescription();
         const AmUInt64 frames = channelsCount > 0 ? description.mOutputBufferSize / channelsCount : 0;
         const AmUInt32 sampleRate = description.mRequestedOutputSampleRate;
 
@@ -104,6 +104,8 @@ namespace SparkyStudios::Audio::Amplitude
         _initialized = true;
 
         CallDeviceNotificationCallback(eDeviceNotification_Started, device, this);
+
+        const std::lock_guard lock(m_deviceDescriptionMutex);
         m_deviceDescription.mDeviceState = eDeviceState_Started;
 
         return true;

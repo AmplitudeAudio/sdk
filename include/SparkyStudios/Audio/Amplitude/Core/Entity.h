@@ -81,6 +81,9 @@ namespace SparkyStudios::Audio::Amplitude
         /**
          * @brief Checks whether this entity has been initialized.
          *
+         * Calling the other methods of an entity that is not valid is safe: setters do nothing, and getters return
+         * default values.
+         *
          * @return @c true if this entity is initialized, @c false otherwise.
          */
         [[nodiscard]] bool Valid() const;

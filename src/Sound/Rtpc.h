@@ -84,7 +84,7 @@ namespace SparkyStudios::Audio::Amplitude
          */
         [[nodiscard]] AM_INLINE AmReal64 GetValue() const override
         {
-            return _currentValue;
+            return _currentValue.load(std::memory_order_relaxed);
         }
 
         /**
@@ -120,7 +120,7 @@ namespace SparkyStudios::Audio::Amplitude
         AmReal64 _maxValue;
         AmReal64 _defValue;
 
-        AmReal64 _currentValue;
+        std::atomic<AmReal64> _currentValue; // Written by the game thread, read by the audio thread too.
         AmReal64 _targetValue;
 
         std::shared_ptr<FaderInstance> _faderAttack;

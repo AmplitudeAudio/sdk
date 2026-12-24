@@ -14,6 +14,9 @@
 
 #include <SparkyStudios/Audio/Amplitude/Amplitude.h>
 
+#include <Core/Engine.h>
+#include <Core/EngineInternalState.h>
+
 #include "EngineTestCase.h"
 #include "TestRegistry.h"
 
@@ -30,7 +33,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             SwitchContainerHandle footsteps = amEngine->GetSwitchContainerHandle("footsteps");
 
             Channel channel = amEngine->Play(footsteps, entity);
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
 
             AM_EXPECT(channel.Valid());
             AM_EXPECT(channel.Playing());
@@ -40,6 +43,14 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             // during the engine's teardown, because SoundInstance::Destroy() would blindly decrement
             // without calling ReleaseReferences.
             amEngine->UnloadSoundBank(AM_OS_STRING("tests.init.ambank"));
+            AM_EXPECT_NOT(channel.Playing());
+
+            const auto state = static_cast<EngineImpl*>(amEngine)->GetState();
+            AM_EXPECT(WaitUntil(
+                [&]()
+                {
+                    return state->sound_map.empty() && state->attenuation_map.empty();
+                }));
 
             // We do not remove the entity here so the channel halts either during the soundbank
             // unload or during Deinitialize(). The engine teardown shouldn't crash.

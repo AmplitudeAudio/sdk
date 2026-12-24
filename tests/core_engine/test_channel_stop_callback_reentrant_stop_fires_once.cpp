@@ -63,7 +63,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(WaitUntil([&]() { return !probe.channel.Valid() || probe.channel.GetState()->Stopped(); }));
 
             // Give any further stale event a chance to arrive too.
-            amEngine->WaitUntilFrames(30);
+            AdvanceFrames(30);
 
             AM_EXPECT_EQ(1, probe.stops.load());
         }

@@ -50,7 +50,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         {
             SoundHandle sound = amEngine->GetSoundHandle("test_sound_01");
             Channel channel = amEngine->Play(sound);
-            amEngine->WaitUntilFrames(2);
+            EngineTestCase::AdvanceFrames(2);
             channel.EnableInstancing(eChannelInstanceMode_Separate);
             return channel;
         }
@@ -70,19 +70,19 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT_EQ(AttachedCount(channel), 3);
 
             // Let the audio thread run the attach commands and mix through the new pipelines.
-            amEngine->WaitUntilFrames(4);
+            AdvanceFrames(4);
             AM_EXPECT(channel.Playing());
             AM_EXPECT(WaitUntil([&]() { return MixerPipelineCount(channel) == 3; }));
 
             channel.RemoveInstance(b.GetId());
             AM_EXPECT_EQ(AttachedCount(channel), 2);
 
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
             AM_EXPECT(channel.Playing());
             AM_EXPECT(WaitUntil([&]() { return MixerPipelineCount(channel) == 2; }));
 
             channel.Stop();
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
         }
     };
 
@@ -103,7 +103,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             ChannelInstance overflow = channel.AddInstance({ 0.0f, 0.0f, 10.0f });
             AM_EXPECT_EQ(AttachedCount(channel), 2);
 
-            amEngine->WaitUntilFrames(3);
+            AdvanceFrames(3);
             AM_EXPECT(channel.Playing());
             AM_EXPECT(WaitUntil([&]() { return MixerPipelineCount(channel) == 2; }));
 
@@ -117,10 +117,10 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             ChannelInstance d = channel.AddInstance({ 5.0f, 0.0f, 5.0f });
             AM_EXPECT_EQ(AttachedCount(channel), 2);
 
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
 
             channel.Stop();
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
             mixer.SetMaxInstancePipelines(previous);
         }
     };
@@ -141,12 +141,12 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             channel.AddInstance({ -10.0f, 0.0f, 0.0f });
             AM_EXPECT_EQ(AttachedCount(channel), 0);
 
-            amEngine->WaitUntilFrames(3);
+            AdvanceFrames(3);
             AM_EXPECT(channel.Playing());
             AM_EXPECT(WaitUntil([&]() { return MixerPipelineCount(channel) == 0; }));
 
             channel.Stop();
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
             mixer.SetMaxInstancePipelines(previous);
         }
     };
@@ -174,9 +174,9 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             channel.DisableInstancing();
             AM_EXPECT_EQ(AttachedCount(channel), 0);
 
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
             channel.Stop();
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
         }
     };
 

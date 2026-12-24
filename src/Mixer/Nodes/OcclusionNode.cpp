@@ -80,13 +80,14 @@ namespace SparkyStudios::Audio::Amplitude
 
         const auto frames = input->GetFrameCount();
         const auto channels = input->GetChannelCount();
-        const auto sampleRate = layer->GetSoundFormat().GetSampleRate();
+        const auto sampleRate = layer->GetSampleRate();
 
         const Listener listener = layer->GetListener();
         const Entity entity = layer->GetEntity();
 
+        // A 2D sound needs no listener; a spatialized one cannot be placed without it.
         if (!listener.Valid())
-            return nullptr;
+            return layer->GetSpatialization() == eSpatialization_None ? input : nullptr;
 
         // The layer location and orientation are the instance's when a separate-mode instance is being processed.
         const AmVector3 sourceLocation = layer->GetLocation();

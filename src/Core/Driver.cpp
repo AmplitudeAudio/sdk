@@ -60,8 +60,9 @@ namespace SparkyStudios::Audio::Amplitude
         return m_name;
     }
 
-    const DeviceDescription& Driver::GetDeviceDescription() const
+    DeviceDescription Driver::GetDeviceDescription() const
     {
+        const std::lock_guard lock(m_deviceDescriptionMutex);
         return m_deviceDescription;
     }
 

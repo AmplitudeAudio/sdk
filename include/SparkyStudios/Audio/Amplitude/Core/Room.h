@@ -208,6 +208,9 @@ namespace SparkyStudios::Audio::Amplitude
         /**
          * @brief Checks whether this room has been initialized.
          *
+         * Calling the other methods of a room that is not valid is safe: setters do nothing, and getters return
+         * default values.
+         *
          * @return @c true if this room has been initialized with a valid state, @c false otherwise.
          */
         [[nodiscard]] bool Valid() const;

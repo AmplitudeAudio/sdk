@@ -18,6 +18,9 @@
 
 namespace SparkyStudios::Audio::Amplitude
 {
+    // Built at load: the audio thread reads them.
+    static const Orientation kDefaultOrientation = Orientation::Zero();
+
     ChannelInstance::ChannelInstance()
         : _state(nullptr)
         , _id(kAmInvalidObjectId)
@@ -49,109 +52,121 @@ namespace SparkyStudios::Audio::Amplitude
 
     const AmVector3& ChannelInstance::GetLocation() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetLocation();
+        return Valid() ? _state->GetLocation() : kVector3Zero;
     }
 
     void ChannelInstance::SetLocation(const AmVector3& location) const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->SetLocation(location);
     }
 
     const Orientation& ChannelInstance::GetOrientation() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetOrientation();
+        return Valid() ? _state->GetOrientation() : kDefaultOrientation;
     }
 
     void ChannelInstance::SetOrientation(const Orientation& orientation) const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->SetOrientation(orientation);
     }
 
     void ChannelInstance::ResetOrientation() const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->ResetOrientation();
     }
 
     AmVector3 ChannelInstance::GetDirection() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetOrientation().GetForward();
+        return Valid() ? _state->GetOrientation().GetForward() : kVector3Zero;
     }
 
     AmVector3 ChannelInstance::GetUp() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetOrientation().GetUp();
+        return Valid() ? _state->GetOrientation().GetUp() : kVector3Zero;
     }
 
     AmReal32 ChannelInstance::GetObstruction() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetObstruction();
+        return Valid() ? _state->GetObstruction() : 0.0f;
     }
 
     void ChannelInstance::SetObstruction(AmReal32 obstruction) const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->SetObstruction(obstruction);
     }
 
     void ChannelInstance::ResetObstruction() const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->ResetObstruction();
     }
 
     AmReal32 ChannelInstance::GetOcclusion() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetOcclusion();
+        return Valid() ? _state->GetOcclusion() : 0.0f;
     }
 
     void ChannelInstance::SetOcclusion(AmReal32 occlusion) const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->SetOcclusion(occlusion);
     }
 
     void ChannelInstance::ResetOcclusion() const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->ResetOcclusion();
     }
 
     Room ChannelInstance::GetRoom() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetRoom();
+        return Valid() ? _state->GetRoom() : Room();
     }
 
     void ChannelInstance::SetRoom(const Room& room) const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->SetRoom(room);
     }
 
     void ChannelInstance::ResetRoom() const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->ResetRoom();
     }
 
     AmReal32 ChannelInstance::GetWeight() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetWeight();
+        return Valid() ? _state->GetWeight() : 0.0f;
     }
 
     void ChannelInstance::SetWeight(AmReal32 weight) const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->SetWeight(weight);
     }
 

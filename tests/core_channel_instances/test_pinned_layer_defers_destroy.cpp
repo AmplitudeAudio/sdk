@@ -61,7 +61,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(WaitUntil([&]() { return !channel.Playing(); }));
 
             // Several mix cycles: the destroy is requested but must wait for the pin.
-            amEngine->WaitUntilFrames(30);
+            AdvanceFrames(30);
             AM_EXPECT_EQ(soundRefCount(), playingRefCount);
 
             mixer.UnpinLayer(layer);

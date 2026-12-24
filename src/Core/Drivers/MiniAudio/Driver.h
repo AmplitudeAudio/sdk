@@ -60,8 +60,6 @@ namespace SparkyStudios::Audio::Amplitude
         ma_log _log;
 
         ma_context _context;
-
-        std::vector<DeviceDescription> _devices;
     };
 } // namespace SparkyStudios::Audio::Amplitude
 

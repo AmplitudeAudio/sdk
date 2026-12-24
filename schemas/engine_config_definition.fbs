@@ -88,7 +88,8 @@ table PlaybackOutputConfig {
   /// It's highly recommended to use a multiple of 2 for this value.
   buffer_size:uint = 1024;
 
-  /// The output buffer format.
+  /// The sample format given to the driver. The engine mixes in Float32 and converts the result to it. Default takes the
+  /// native format of the device.
   format:ePlaybackOutputFormat = Float32;
 
   /// The output channel layout. Default takes the device's native layout (the largest of Mono, Stereo, Quad, 5.1 and

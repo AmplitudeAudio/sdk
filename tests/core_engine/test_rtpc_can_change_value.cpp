@@ -39,7 +39,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             // Test RTPC with transition time
             rtpc2->SetValue(1000);
             AM_EXPECT_NOT(rtpc2->GetValue() == 1000);
-            amEngine->WaitUntilFrames(65);
+            AdvanceFrames(65);
             AM_EXPECT(std::abs(rtpc2->GetValue() - 1000.0) < kEpsilon);
 
             // Test engine can change value by ID
@@ -48,7 +48,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
             amEngine->SetRtpcValue(rtpc2->GetId(), 75);
             AM_EXPECT_NOT(rtpc2->GetValue() == 75.0);
-            amEngine->WaitUntilFrames(35);
+            AdvanceFrames(35);
             AM_EXPECT(std::abs(rtpc2->GetValue() - 75.0) < kEpsilon);
 
             // Test engine can change value by name
@@ -57,7 +57,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
             amEngine->SetRtpcValue(rtpc2->GetName(), 75000);
             AM_EXPECT_NOT(rtpc2->GetValue() == 75000.0);
-            amEngine->WaitUntilFrames(65);
+            AdvanceFrames(65);
             AM_EXPECT(std::abs(rtpc2->GetValue() - 75000.0) < kEpsilon);
 
             // Test engine can change value by handle
@@ -66,7 +66,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
             amEngine->SetRtpcValue(rtpc2, 90);
             AM_EXPECT_NOT(rtpc2->GetValue() == 90.0);
-            amEngine->WaitUntilFrames(35);
+            AdvanceFrames(35);
             AM_EXPECT(std::abs(rtpc2->GetValue() - 90.0) < kEpsilon);
         }
     };

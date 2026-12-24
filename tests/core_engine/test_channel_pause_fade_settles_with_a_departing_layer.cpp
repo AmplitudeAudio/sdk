@@ -48,10 +48,8 @@ namespace SparkyStudios::Audio::Amplitude::Tests
     public:
         void Run() override
         {
-            std::atomic<int> stops{ 0 };
-
             Channel channel = amEngine->Play(amEngine->GetSoundHandle("test_sound_01"));
-            channel.On(eChannelEvent_Stop, &CountEvent, &stops);
+            channel.On(eChannelEvent_Stop, &CountEvent, &_stops);
             AM_EXPECT(WaitUntil([&]() { return channel.Playing(); }));
 
             ChannelInternalState* state = channel.GetState();
@@ -74,14 +72,18 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             // The channel settles to Paused as soon as layer 1 (the only layer actually pausing) does, without
             // waiting on layer 0's own, much longer, stop fade.
             AM_EXPECT(WaitUntil([&]() { return state->Paused(); }));
-            AM_EXPECT_EQ(0, stops.load());
+            AM_EXPECT_EQ(0, _stops.load());
 
             // The departing layer must still finish and be forgotten on its own, not leaked as a live-but-forgotten
             // voice, and the channel must stay correctly Paused (not flip to Stopped) while that happens.
             AM_EXPECT(WaitUntil([&]() { return realChannel.GetMixerLayerIds().size() == 1; }));
             AM_EXPECT(state->Paused());
-            AM_EXPECT_EQ(0, stops.load());
+            AM_EXPECT_EQ(0, _stops.load());
         }
+
+    private:
+        // Not a local: the paused channel is still there when the engine shuts down, and stops then.
+        std::atomic<int> _stops{ 0 };
     };
 
     AM_REGISTER_TEST(core_engine, channel_pause_fade_settles_with_a_departing_layer);

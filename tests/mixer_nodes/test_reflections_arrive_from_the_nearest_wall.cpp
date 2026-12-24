@@ -16,7 +16,6 @@
 
 #include <Ambisonics/AmbisonicComponent.h>
 #include <Core/ListenerInternalState.h>
-#include <Core/Playback/ChannelInternalState.h>
 #include <Core/RoomInternalState.h>
 #include <Mixer/Nodes/ReflectionsNode.h>
 
@@ -42,6 +41,11 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         {
             // The ambisonic field has X forward, Y right and Z up (the panning node's ForHRTF encode), so a world
             // direction (x, y, z) in the engine frame reads (X, Y, Z) = (y, x, z). The node outputs a world-frame field.
+            // A block is whatever the output layout leaves of the device buffer: it is unrelated to the size of a stream.
+            const AmUInt64 streamFrames = amEngine->GetSamplesPerStream();
+            for (const AmUInt64 frameCount : { streamFrames, streamFrames / 4, streamFrames * 2 })
+                CheckNearestWall(Orientation::Zero(), { -4.0f, 0.0f, 0.0f }, { 0.0f, -1.0f, 0.0f }, frameCount);
+
             const Orientation unrotated = Orientation::Zero();
             CheckNearestWall(unrotated, { -4.0f, 0.0f, 0.0f }, { 0.0f, -1.0f, 0.0f }); // left wall
             CheckNearestWall(unrotated, { 4.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }); // right wall
@@ -64,7 +68,8 @@ namespace SparkyStudios::Audio::Amplitude::Tests
     private:
         // Plays an impulse in a 10 m cube centred on the origin, and checks the direction of the first reflection to
         // arrive, which comes from the wall nearest to the listener.
-        void CheckNearestWall(const Orientation& roomOrientation, const AmVector3& listenerLocation, const AmVector3& expected)
+        void CheckNearestWall(const Orientation& roomOrientation, const AmVector3& listenerLocation, const AmVector3& expected,
+            AmUInt64 frameCount = amEngine->GetSamplesPerStream())
         {
             RoomInternalState roomState;
             roomState.SetId(10);
@@ -78,10 +83,6 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             roomState.Update();
             Room room(&roomState);
 
-            ChannelInternalState channelState;
-            channelState.SetRoomGain(room.GetId(), 1.0f);
-            Channel channel(&channelState);
-
             ListenerInternalState listenerState;
             listenerState.SetLocation(listenerLocation);
             listenerState.SetOrientation(Orientation::Zero());
@@ -93,9 +94,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             mockLayer.SetSpatialization(eSpatialization_HRTF);
             mockLayer.SetListener(listener);
             mockLayer.SetRoom(room);
-            mockLayer.SetChannel(channel);
-
-            const AmUInt64 frameCount = amEngine->GetSamplesPerStream();
+            mockLayer.SetRoomGain(1.0f);
 
             ReflectionsNode factory;
             auto instance = factory.CreateInstance();
@@ -108,10 +107,11 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AudioBuffer silence(frameCount, 1);
 
             bool found = false;
-            for (int block = 0; block < 8 && !found; ++block)
+            for (int block = 0; block < 32 && !found; ++block)
             {
                 const AudioBuffer* field = processor->Process(block == 0 ? &impulse : &silence);
                 AM_EXPECT_NOT(field == nullptr);
+                AM_EXPECT_EQ(frameCount, field->GetFrameCount());
 
                 for (AmUInt64 i = 0; i < frameCount && !found; ++i)
                 {

@@ -54,6 +54,33 @@ namespace SparkyStudios::Audio::Amplitude
         _environmentVersions.clear();
     }
 
+    void EntityInternalState::CopyFrom(const EntityInternalState* other)
+    {
+        _isCopy = true;
+
+        if (other == nullptr)
+        {
+            _id = kAmInvalidObjectId;
+            return;
+        }
+
+        _id = other->_id;
+        _lastLocation = other->_lastLocation;
+        _velocity = other->_velocity;
+        _location = other->_location;
+        _orientation = other->_orientation;
+        _inverseMatrix = other->_inverseMatrix;
+        _obstruction = other->_obstruction;
+        _occlusion = other->_occlusion;
+        _directivity = other->_directivity;
+        _directivitySharpness = other->_directivitySharpness;
+        _environmentFactors = other->_environmentFactors;
+
+        // The room of the copy is the one of the scene it belongs to, see ChannelInternalState::FillScene.
+        _room.Clear();
+        _roomId = kAmInvalidObjectId;
+    }
+
     void EntityInternalState::SetLocation(const AmVector3& location)
     {
         if (_location == location)

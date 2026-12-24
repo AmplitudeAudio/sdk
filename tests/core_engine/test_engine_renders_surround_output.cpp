@@ -68,9 +68,12 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             Channel channel = amEngine->Play(amEngine->GetSoundHandle("test_sound_06"));
             AM_EXPECT(channel.Valid());
 
-            for (AmUInt32 i = 0; i < 100 && gPeak[0].load() == 0.0f; ++i)
-                Thread::Sleep(10);
-            Thread::Sleep(50);
+            AM_EXPECT(WaitUntil(
+                []()
+                {
+                    return gPeak[0].load() > 0.0f;
+                }));
+            AdvanceFrames(3);
 
             channel.Stop(0.0);
             amEngine->GetMixer()->SetAfterMixCallback(nullptr);

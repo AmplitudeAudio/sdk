@@ -23,7 +23,8 @@ namespace SparkyStudios::Audio::Amplitude
     static SoundData* CreateSoundData(
         const SoundFormat& format, SoundChunk* chunk, SoundInstance* soundInstance, AmUInt64 frames, bool stream)
     {
-        if (format.GetNumChannels() < 1 || format.GetNumChannels() > 2 || frames < 1)
+        // StartVoice() refuses the channel counts that have no layout.
+        if (format.GetNumChannels() < 1 || frames < 1)
             return nullptr;
 
         auto* sound = ampoolnew(eMemoryPoolKind_SoundData, SoundData);

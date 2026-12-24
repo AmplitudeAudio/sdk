@@ -58,7 +58,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             entity.SetOrientation(entityOrientation);
 
             Channel channel = amEngine->Play(footsteps, entity);
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
             AM_EXPECT(channel.Valid());
             AM_EXPECT(channel.GetState()->GetEntity().Valid());
 
@@ -85,7 +85,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(std::abs(instance.GetDirection().x - instanceOrientation.GetForward().x) < 1e-4f);
             AM_EXPECT(std::abs(instance.GetUp().y - instanceOrientation.GetUp().y) < 1e-4f);
 
-            amEngine->WaitUntilFrames(3);
+            AdvanceFrames(3);
 
             published = FindPublished(channel, instance.GetId());
             AM_EXPECT(published.has_value());
@@ -96,7 +96,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             instance.ResetOrientation();
             AM_EXPECT(SameForward(instance.GetOrientation(), entityOrientation));
 
-            amEngine->WaitUntilFrames(3);
+            AdvanceFrames(3);
 
             published = FindPublished(channel, instance.GetId());
             AM_EXPECT(published.has_value());

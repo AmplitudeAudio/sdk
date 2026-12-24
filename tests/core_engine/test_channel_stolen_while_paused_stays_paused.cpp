@@ -43,7 +43,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                     low.back().On(eChannelEvent_Stop, &CountStop, counter);
             }
 
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
 
             Channel& paused = low.back();
             AM_EXPECT(paused.GetState()->IsReal());
@@ -58,7 +58,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 }));
 
             // Virtual and still paused, for as long as nobody resumes it.
-            amEngine->WaitUntilFrames(20);
+            AdvanceFrames(20);
             AM_EXPECT(paused.GetState()->IsAlive());
             AM_EXPECT_NOT(paused.GetState()->IsReal());
             AM_EXPECT(paused.GetState()->Paused());
@@ -67,7 +67,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             // Resumed while virtual: it plays on (virtually) instead of stopping.
             paused.Resume(0.0);
             AM_EXPECT(paused.GetState()->Playing());
-            amEngine->WaitUntilFrames(20);
+            AdvanceFrames(20);
             AM_EXPECT(paused.GetState()->Playing());
             AM_EXPECT_EQ(0, counter->stopped.load());
 
@@ -78,7 +78,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                     return counter->stopped.load() > 0;
                 }));
 
-            amEngine->WaitUntilFrames(10);
+            AdvanceFrames(10);
             AM_EXPECT_EQ(1, counter->stopped.load());
 
             for (auto& channel : low)

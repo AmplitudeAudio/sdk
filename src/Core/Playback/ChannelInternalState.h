@@ -26,6 +26,7 @@
 #include <SparkyStudios/Audio/Amplitude/Core/Common.h>
 
 #include <SparkyStudios/Audio/Amplitude/Core/Entity.h>
+#include <SparkyStudios/Audio/Amplitude/Core/Memory.h>
 #include <SparkyStudios/Audio/Amplitude/Core/Playback/Channel.h>
 #include <SparkyStudios/Audio/Amplitude/Core/Playback/ChannelEventListener.h>
 #include <SparkyStudios/Audio/Amplitude/Core/Playback/ChannelInstance.h>
@@ -40,7 +41,6 @@
 #include <Mixer/Voice/VirtualCursor.h>
 #include <Mixer/Voice/VoiceTypes.h>
 #include <Utils/intrusive_list.h>
-#include <Utils/TripleBuffer.h>
 
 namespace SparkyStudios::Audio::Amplitude
 {
@@ -49,8 +49,12 @@ namespace SparkyStudios::Audio::Amplitude
     class CollectionImpl;
     class SwitchContainerImpl;
     class EngineImpl;
+    struct LayerScene;
 
     typedef fplutil::intrusive_list<class ChannelInternalState> ChannelList;
+
+    /// The listener of an event whose channel was given to another sound before the event could fire.
+    typedef std::shared_ptr<ChannelEventListener> OwedChannelEvent;
 
     // Represents a sample that is playing on a channel.
     class ChannelInternalState
@@ -69,7 +73,8 @@ namespace SparkyStudios::Audio::Amplitude
             , _fadeInEndTime(0.0)
             , _stopEventPending(false)
             , _stopFired(false)
-            , _pendingEventCount(0)
+            , _startExpected(false)
+            , _pendingEvents()
             , _deferredEvents(0)
             , _virtualPaused(false)
             , _hasScheduledCommand(false)
@@ -96,6 +101,16 @@ namespace SparkyStudios::Audio::Amplitude
         // Updates the state enum based on whether this channel is stopped, playing,
         // etc.
         void UpdateState();
+
+        /**
+         * @brief Called when a sound of a PlayAll collection ended and others are left.
+         *
+         * @param[in] endedMixerLayerId The mixer layer of the sound that ended.
+         *
+         * @return Whether the next sound can start now. When the channel is paused, or fading toward a pause, that sound
+         * starts once the channel is resumed instead.
+         */
+        [[nodiscard]] bool PrepareNextSound(AmUInt32 endedMixerLayerId);
 
         // Remove this channel from all lists that it is a part of.
         void Remove();
@@ -208,6 +223,13 @@ namespace SparkyStudios::Audio::Amplitude
         // Play the sound associated to this channel.
         bool Play();
 
+        // Marks the channel as waiting for the engine to start it on the next frame.
+        void ExpectStart();
+
+        // Starts a channel still waiting for its start. One stopped in between is left alone, and one paused in between
+        // starts when it is resumed. Returns false only if the start failed.
+        bool StartExpected();
+
         // Check if this channel is currently playing on a real or virtual channel.
         [[nodiscard]] bool Playing() const;
 
@@ -294,9 +316,9 @@ namespace SparkyStudios::Audio::Amplitude
          * @p clock.
          *
          * A no-op for channels not playing a single @c Sound (collections, switch containers) or whose sound format
-         * is not yet known.
+         * is not yet known. @p passesLeft is the number of passes left of a finite loop, or 0 to work it out from the layers.
          */
-        void AnchorVirtualCursor(AmUInt64 position, AmUInt64 clock);
+        void AnchorVirtualCursor(AmUInt64 position, AmUInt64 clock, AmUInt32 passesLeft = 0);
 
         // Returns the priority of this channel based on its gain and priority
         // multiplier on the sound collection definition.
@@ -389,6 +411,18 @@ namespace SparkyStudios::Audio::Amplitude
             _roomGains[room] = gain;
         }
 
+        /**
+         * @brief Copies everything a mixer layer of this channel can read of the scene (game thread).
+         *
+         * @param[out] scene The scene to fill. What it held before is replaced.
+         */
+        void FillScene(LayerScene& scene) const;
+
+        /**
+         * @brief Hands the current scene to every mixer layer of this channel (game thread, once per frame).
+         */
+        void PublishScene();
+
         void HaltInternal();
 
         /**
@@ -430,8 +464,18 @@ namespace SparkyStudios::Audio::Amplitude
          */
         [[nodiscard]] AM_INLINE bool HasPendingEvents() const
         {
-            return _pendingEventCount > 0 || _deferredEvents != 0;
+            return !_pendingEvents.empty() || _deferredEvents != 0;
         }
+
+        /**
+         * @brief Stops the sound of this channel and makes the channel as good as new, for another sound to take it.
+         *
+         * The voices of the old sound fade out on their own: the channel no longer knows them. Handles to the old sound
+         * become invalid, and the channel is in no list anymore.
+         *
+         * @param[out] owedEvents Receives the events the old sound still has to fire, its Stop among them.
+         */
+        void Evict(std::vector<OwedChannelEvent>& owedEvents);
 
         /**
          * @brief Checks whether an event could not be queued for the next frame (the engine's callback queue was full)
@@ -584,12 +628,12 @@ namespace SparkyStudios::Audio::Amplitude
         /**
          * @brief Publishes an immutable snapshot of the current instances for the audio thread.
          *
-         * Rebuilds the publisher's private buffer from the authoritative instance list, drains the
-         * cursor write-back slots, then hands the rebuilt snapshot to the audio thread through the triple buffer.
+         * Drains the cursor write-back slots, then builds a new snapshot from the authoritative instance list. The
+         * audio thread gets it with the next scene of each mixer layer, see @c PublishScene.
          *
-         * Instance operations and publishing are serialized by the instance mutex, and may be called from any one
-         * thread at a time, while another thread drives @c AdvanceFrame. The audio thread takes no lock: it only
-         * ever calls @c AcquireInstanceSnapshot() and uses the cursor slots that snapshot carries.
+         * Instance operations and publishing belong to the game thread, the one that drives @c AdvanceFrame. The audio
+         * thread takes no lock: it only ever reads the snapshot of its scene, and uses the cursor slots that snapshot
+         * carries.
          *
          * @note Serialized with the instance container operations and with @c FlushInstanceSnapshot.
          * Must be called after every mutation of the instance containers. Changes to an instance's
@@ -626,19 +670,6 @@ namespace SparkyStudios::Audio::Amplitude
             return _instanceSnapshotPublishCount;
         }
 #endif
-
-        /**
-         * @brief Acquires the latest published instance snapshot.
-         *
-         * @return The snapshot. It stays valid and unchanged until the next call: the publisher never writes the
-         * buffer the audio thread holds, however many snapshots it publishes meanwhile.
-         *
-         * @note Audio thread only, and only one thread: this advances the reader's state.
-         */
-        [[nodiscard]] const ChannelInstanceSnapshot& AcquireInstanceSnapshot()
-        {
-            return _instanceSnapshotState.buffers.Read();
-        }
 
         /**
          * @brief Gets a copy of the instances of the last published snapshot.
@@ -701,6 +732,18 @@ namespace SparkyStudios::Audio::Amplitude
         bool PlaySwitchContainerStateUpdate(
             const std::vector<SwitchContainerItem>& previous, const std::vector<SwitchContainerItem>& next, AmTime fadeIn = 0.0);
 
+        // Starts a channel that was paused before it ever started. It plays from its beginning.
+        void ResumeExpectedStart(AmTime fadeIn, AmUInt64 clock);
+
+        // Hands the scheduled command over to voices about to start: they were not there when the game gave it.
+        void AttachScheduledCommand(RealChannelPlayOptions& options) const;
+
+        // Pauses a channel that has no real channel, by freezing its cursor.
+        void PauseVirtual();
+
+        // Consumes what the game asked for the first start of the channel.
+        RealChannelPlayOptions TakeStartOptions();
+
         // Settles the channel to Stopped from UpdateState() and fires the Stop event if it is still owed.
         void SettleStopped();
 
@@ -756,14 +799,23 @@ namespace SparkyStudios::Audio::Amplitude
         // The audio-clock frame the pending channel was scheduled to start at; consumed by the first Play.
         AmUInt64 _scheduledStartFrame = kVoiceAsap;
 
+        // The fade-in, in milliseconds, of a channel resumed before it started; consumed by the first voice.
+        AmTime _startFadeIn = 0.0;
+
         // Whether a Stop event is still owed once the voice's fade-out event arrives.
         bool _stopEventPending;
 
         // Whether eChannelEvent_Stop already fired for the current play. Reset in Play().
         bool _stopFired;
 
-        // TriggerOnNextFrame() events queued but not fired yet.
-        AmUInt32 _pendingEventCount;
+        // The channel was given to the game but has not started yet: cleared by Play() and by a stop.
+        bool _startExpected;
+
+        // A collection or switch container started while virtual: it may still take a real channel before it stops.
+        bool _awaitsRealChannel = false;
+
+        // TriggerOnNextFrame() events queued but not fired yet, the oldest first.
+        std::vector<eChannelEvent> _pendingEvents;
 
         // Events (one bit per eChannelEvent) that could not be queued because the engine's callback queue was full.
         // EraseFinishedSounds() drains them, so a full queue never loses a Stop or an End.
@@ -775,6 +827,7 @@ namespace SparkyStudios::Audio::Amplitude
         bool _hasScheduledCommand;
         eChannelPlaybackState _scheduledTarget;
         AmUInt64 _scheduledCommandFrame;
+        AmTime _scheduledCommandFade = 0.0;
 
         // The channel was paused when it lost its real channel: it stays virtual, with a frozen cursor, until it is
         // resumed.
@@ -838,23 +891,22 @@ namespace SparkyStudios::Audio::Amplitude
                 return *this;
             }
 
-            // The snapshots handed to the audio thread. The publisher fills its private buffer and publishes it;
-            // the audio thread reads the latest, and keeps it until it reads again.
-            TripleBuffer<ChannelInstanceSnapshot> buffers;
-
             // Cursor write-back slots, allocated by the first publish of an instanced channel. Never freed while
             // the channel is alive, so the pointer carried by the snapshots stays valid.
             std::unique_ptr<ChannelInstanceCursorSlot[]> cursors;
 
-            // A copy of the last published snapshot, for the game thread. Guarded by @c mutex.
-            ChannelInstanceSnapshot published;
+            // The last published snapshot. Never changed once published: the scenes of the mixer layers share it.
+            // The pointer is replaced with both @c mutex and @c publishedMutex held, and read with either.
+            std::shared_ptr<const ChannelInstanceSnapshot> published = std::make_shared<const ChannelInstanceSnapshot>();
+
+            // Held for a copy or a swap of the pointer only: a scene is filled with the locks of the mixer held, and
+            // the mixer takes them while @c mutex is held.
+            mutable std::mutex publishedMutex;
 
             // Set when an instance property changed since the snapshot was last published.
             std::atomic<bool> dirty{ false };
 
-            // Serializes publishing and the instance containers. The thread driving AdvanceFrame flushes the
-            // snapshot, while instances may be added and removed from another thread. Never taken by the audio
-            // thread.
+            // Serializes publishing and the instance containers. Never taken by the audio thread.
             mutable std::recursive_mutex mutex;
         };
 
@@ -865,6 +917,8 @@ namespace SparkyStudios::Audio::Amplitude
         AmChannelInstanceID _nextInstanceId;
         ChannelInstanceList _instances;
         std::unordered_map<AmChannelInstanceID, ChannelInstanceInternalState*> _instancesMap;
+        // Removed instances, reused by the next ones: a ChannelInstance handle still reads the state it was created for.
+        std::vector<AmUniquePtr<ChannelInstanceInternalState, eMemoryPoolKind_Engine>> _spareInstances;
 
         InstanceSnapshotState _instanceSnapshotState;
 

@@ -85,6 +85,15 @@ namespace SparkyStudios::Audio::Amplitude
          * @see FilterInstance
          */
         [[nodiscard]] virtual std::shared_ptr<FilterInstance> GetFilter() const = 0;
+
+        /**
+         * @brief Gives the filter the latest value of each parameter of the effect.
+         *
+         * The game thread updates the parameters while the audio thread uses the filter: the thread that processes audio
+         * calls this right before @c FilterInstance::Process.
+         */
+        virtual void ApplyParameters()
+        {}
     };
 
 } // namespace SparkyStudios::Audio::Amplitude

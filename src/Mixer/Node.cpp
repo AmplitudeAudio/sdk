@@ -338,7 +338,10 @@ namespace SparkyStudios::Audio::Amplitude
         _buffer = buffer;
 
         if (const auto effect = GetLayer()->GetEffect(); effect != nullptr)
+        {
+            effect->ApplyParameters();
             _filter = effect->GetFilter();
+        }
     }
 
     const AudioBuffer* InputNodeInstance::Provide()

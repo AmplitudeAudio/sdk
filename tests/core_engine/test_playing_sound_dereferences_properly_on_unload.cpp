@@ -14,6 +14,9 @@
 
 #include <SparkyStudios/Audio/Amplitude/Amplitude.h>
 
+#include <Core/Engine.h>
+#include <Core/EngineInternalState.h>
+
 #include "EngineTestCase.h"
 #include "TestRegistry.h"
 
@@ -30,13 +33,25 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             SoundHandle test_sound_01 = amEngine->GetSoundHandle("test_sound_01");
 
             Channel channel = amEngine->Play(test_sound_01, entity);
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
 
             AM_EXPECT(channel.Valid());
             AM_EXPECT(channel.Playing());
 
             // Unload the soundbank while the sound is still playing.
             amEngine->UnloadSoundBank(AM_OS_STRING("tests.init.ambank"));
+
+            // The sound holds its asset: it goes on until it is stopped.
+            AdvanceFrames(2);
+            AM_EXPECT(channel.Playing());
+            channel.Stop(0.0);
+
+            const auto state = static_cast<EngineImpl*>(amEngine)->GetState();
+            AM_EXPECT(WaitUntil(
+                [&]()
+                {
+                    return state->sound_map.empty() && state->attenuation_map.empty();
+                }));
 
             // Do not remove the entity so the channel halts naturally during the soundbank unload
             // or engine teardown, asserting proper release of resources without a SIGABRT.

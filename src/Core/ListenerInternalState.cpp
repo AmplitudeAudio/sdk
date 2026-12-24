@@ -40,6 +40,26 @@ namespace SparkyStudios::Audio::Amplitude
         _inverseMatrix = kMatrix4Identity;
     }
 
+    void ListenerInternalState::CopyFrom(const ListenerInternalState* other)
+    {
+        _isCopy = true;
+
+        if (other == nullptr)
+        {
+            _id = kAmInvalidObjectId;
+            return;
+        }
+
+        _id = other->_id;
+        _location = other->_location;
+        _orientation = other->_orientation;
+        _lastLocation = other->_lastLocation;
+        _velocity = other->_velocity;
+        _directivity = other->_directivity;
+        _directivitySharpness = other->_directivitySharpness;
+        _inverseMatrix = other->_inverseMatrix;
+    }
+
     void ListenerInternalState::SetLocation(const AmVector3& location)
     {
         _lastLocation = _location;

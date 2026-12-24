@@ -22,6 +22,7 @@
 
 #include <map>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 namespace SparkyStudios::Audio::Amplitude
@@ -68,6 +69,11 @@ namespace SparkyStudios::Audio::Amplitude
         /**
          * @brief Enumerates all the available audio devices.
          *
+         * The system is asked again on each call, which can be slow: do not call this every frame.
+         *
+         * @note The output sample rate, channels and format of a device are 0 (`Default`) when the device accepts any value, or
+         * when the system does not report them.
+         *
          * @param[out] devices The vector in which to store the device descriptions.
          *
          * @return @c true if successful, @c false otherwise.
@@ -84,9 +90,13 @@ namespace SparkyStudios::Audio::Amplitude
         /**
          * @brief Gets the description of the device currently managed by this driver.
          *
+         * The device can change at any time, from a thread of its own: this is a copy.
+         *
+         * @warning Do not call this on the audio thread, since it locks and copies: keep what the mix needs when the device opens.
+         *
          * @return The device description.
          */
-        [[nodiscard]] const DeviceDescription& GetDeviceDescription() const;
+        [[nodiscard]] DeviceDescription GetDeviceDescription() const;
 
         /**
          * @brief Registers a new audio driver.
@@ -181,9 +191,14 @@ namespace SparkyStudios::Audio::Amplitude
         AmString m_name;
 
         /**
-         * @brief The device description.
+         * @brief The device description. Lock @c m_deviceDescriptionMutex to change it once the device is running.
          */
         DeviceDescription m_deviceDescription;
+
+        /**
+         * @brief Guards the device description.
+         */
+        mutable std::mutex m_deviceDescriptionMutex;
     };
 } // namespace SparkyStudios::Audio::Amplitude
 

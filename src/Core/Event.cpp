@@ -197,12 +197,14 @@ namespace SparkyStudios::Audio::Amplitude
             }
 
             for (auto&& target : _targets)
-                _playingChannels.push_back(_engine->Play(target, entity));
+                if (const Channel channel = _engine->Play(target, entity); channel.Valid())
+                    _playingChannels.push_back(channel);
         }
         else
         {
             for (auto&& target : _targets)
-                _playingChannels.push_back(_engine->Play(target));
+                if (const Channel channel = _engine->Play(target); channel.Valid())
+                    _playingChannels.push_back(channel);
         }
     }
 

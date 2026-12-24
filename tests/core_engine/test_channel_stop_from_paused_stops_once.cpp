@@ -51,7 +51,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                     return counter->stopped.load() > 0;
                 }));
 
-            amEngine->WaitUntilFrames(10);
+            AdvanceFrames(10);
             AM_EXPECT_EQ(1, counter->stopped.load());
 
             // Recycled once its voice is gone.
