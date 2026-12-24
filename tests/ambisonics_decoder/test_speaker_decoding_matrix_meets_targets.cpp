@@ -20,7 +20,7 @@
 
 #include <Ambisonics/AmbisonicSource.h>
 #include <Ambisonics/SpeakerDecodingMatrix.h>
-#include <Utils/lebedev-quadrature/lebedev_quadrature.hpp>
+#include <Ambisonics/SphereQuadrature.h>
 #include <Utils/Utils.h>
 
 #include "ComponentTestCase.h"
@@ -112,16 +112,15 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             return e;
         }
 
-        /// Mean energy over the 1202-point Lebedev grid.
+        /// Mean energy over the sphere, on a finer grid than the matrix is built with.
         static AmReal64 GridEnergy(const SpeakerDecodingMatrix& m, const ChannelLayout& layout, const std::vector<AmReal64>& weights)
         {
-            const lebedev::QuadraturePoints grid(lebedev::QuadratureOrder::order_1202);
             AmReal64 total = 0.0;
-            for (std::size_t k = 0; k < grid.get_x().size(); ++k)
+            for (const SpherePoint& point : MakeProductSphereRule(37))
             {
-                const AmReal64 az = std::atan2(grid.get_y()[k], grid.get_x()[k]) * AM_RadToDeg;
-                const AmReal64 el = std::asin(std::clamp(grid.get_z()[k], -1.0, 1.0)) * AM_RadToDeg;
-                total += grid.get_weights()[k] * Energy(Decode(m, layout, Harmonics(m.GetOrder(), az, el), weights));
+                const AmReal64 az = std::atan2(point.y, point.x) * AM_RadToDeg;
+                const AmReal64 el = std::asin(std::clamp(point.z, -1.0, 1.0)) * AM_RadToDeg;
+                total += point.weight * Energy(Decode(m, layout, Harmonics(m.GetOrder(), az, el), weights));
             }
             return total;
         }

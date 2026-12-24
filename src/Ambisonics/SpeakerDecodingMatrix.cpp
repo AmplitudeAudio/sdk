@@ -20,8 +20,8 @@
 
 #include <Ambisonics/AmbisonicSource.h>
 #include <Ambisonics/SpeakerDecodingMatrix.h>
+#include <Ambisonics/SphereQuadrature.h>
 #include <DSP/SpeakerPanner.h>
-#include <Utils/lebedev-quadrature/lebedev_quadrature.hpp>
 #include <Utils/Utils.h>
 
 namespace SparkyStudios::Audio::Amplitude
@@ -30,6 +30,9 @@ namespace SparkyStudios::Audio::Amplitude
     {
         // Max-rE angle for a 3D decoder (Zotter & Frank): a_l = P_l(cos(137.9° / (N + 1.51))).
         constexpr AmReal64 kMaxReAngleDegrees = 137.9;
+
+        // 1800 directions. The panning gains are not polynomials: the grid is dense to average them, not to be exact.
+        constexpr AmUInt32 kGridRings = 30;
 
         using Harmonics = std::array<AmReal64, SpeakerDecodingMatrix::kMaxAmbisonicChannels>;
         using Rows = std::array<Harmonics, kAmMaxLayoutChannelCount>;
@@ -90,28 +93,20 @@ namespace SparkyStudios::Audio::Amplitude
         const AmUInt32 channels = OrderToComponents(order, true);
         const AmUInt16 outputs = layout.GetChannelCount();
 
-        const lebedev::QuadraturePoints points(lebedev::QuadratureOrder::order_1202);
-        const auto& x = points.get_x();
-        const auto& y = points.get_y();
-        const auto& z = points.get_z();
-        const auto& w = points.get_weights();
+        const std::vector<SpherePoint> points = MakeProductSphereRule(kGridRings);
 
-        AmReal64 weightSum = 0.0;
-        for (const AmReal64 weight : w)
-            weightSum += weight;
-
-        std::vector<Harmonics> grid(x.size());
-        std::vector<AmReal64> gridWeights(x.size());
+        std::vector<Harmonics> grid(points.size());
+        std::vector<AmReal64> gridWeights(points.size());
 
         AmbisonicSource source;
         source.Configure(order, true);
 
         Rows rows{};
-        for (std::size_t k = 0; k < x.size(); ++k)
+        for (std::size_t k = 0; k < points.size(); ++k)
         {
             // Any orientation of the grid is a valid quadrature: x is front, y left, z up here.
-            const AmReal64 azimuth = std::atan2(y[k], x[k]) * 180.0 / AM_PI;
-            const AmReal64 elevation = std::asin(std::clamp(z[k], -1.0, 1.0)) * 180.0 / AM_PI;
+            const AmReal64 azimuth = std::atan2(points[k].y, points[k].x) * 180.0 / AM_PI;
+            const AmReal64 elevation = std::asin(std::clamp(points[k].z, -1.0, 1.0)) * 180.0 / AM_PI;
 
             // The encoder's azimuth is negative to the left.
             source.SetPosition(SphericalPosition(
@@ -119,7 +114,7 @@ namespace SparkyStudios::Audio::Amplitude
             for (AmUInt32 c = 0; c < channels; ++c)
                 grid[k][c] = source.GetCoefficient(c);
 
-            gridWeights[k] = w[k] / weightSum;
+            gridWeights[k] = points[k].weight;
 
             const SpeakerGains gains = SpeakerPanner::PanSphere(static_cast<AmReal32>(azimuth), static_cast<AmReal32>(elevation), layout);
             for (AmUInt16 s = 0; s < outputs; ++s)

@@ -31,8 +31,6 @@ Copyright (c) 2017 HiFi-LoFi, which was licensed under the MIT License.
 This software includes implementations derived from the ambisonic-lib library (https://github.com/delikas/ambisonic-lib),
 Copyright (c) 2014 greekgoddj, and distributed under the MIT License.
 
-This software includes code of the lebedev-quadrature library (https://github.com/lucasmyers97/lebedev-quadrature).
-
 This software includes some implementations derived from the Resonance Audio library (https://github.com/resonance-audio/resonance-audio),
 Copyright 2018 Google Inc, and distributed under the Apache-2.0 License.
 
