@@ -25,28 +25,13 @@ namespace SparkyStudios::Audio::Amplitude
     {
         const AmReal32 sampleRate = m_layer->GetSampleRate();
         if (sampleRate != _sampleRate)
-            UpdateCoefficients(sampleRate);
+        {
+            _sampleRate = sampleRate;
+            _limiter.SetTimes(GetParameter(ATTRIBUTE_ATTACK_MS) * 0.001f, GetParameter(ATTRIBUTE_RELEASE_MS) * 0.001f, sampleRate);
+        }
 
         AudioBuffer::Copy(*input, 0, _output, 0, input->GetFrameCount());
-
-        for (AmSize i = 0, l = _output.GetFrameCount(); i < l; i++)
-        {
-            AmReal32 peak = 0.0f;
-
-            for (AmSize c = 0, m = _output.GetChannelCount(); c < m; c++)
-                if (const AmReal32 absSample = std::abs(_output[c][i]); absSample > peak)
-                    peak = absSample;
-
-            if (peak > _enveloppe)
-                _enveloppe = peak + (_enveloppe - peak) * _attackCoeff;
-            else
-                _enveloppe = peak + (_enveloppe - peak) * _releaseCoeff;
-
-            AmReal32 gain = _enveloppe > GetParameter(ATTRIBUTE_THRESHOLD_DB) ? GetParameter(ATTRIBUTE_THRESHOLD_DB) / _enveloppe : 1.0f;
-
-            for (AmSize c = 0, m = _output.GetChannelCount(); c < m; c++)
-                _output[c][i] *= gain;
-        }
+        _limiter.Process(_output, _output.GetChannelCount(), _output.GetFrameCount(), GetParameter(ATTRIBUTE_THRESHOLD_DB));
 
         return &_output;
     }
@@ -61,13 +46,6 @@ namespace SparkyStudios::Audio::Amplitude
         // The attack/release coefficients depend on these parameters: recompute them on the next block.
         if (index == ATTRIBUTE_ATTACK_MS || index == ATTRIBUTE_RELEASE_MS)
             _sampleRate = 0.0f;
-    }
-
-    void LimiterNodeInstance::UpdateCoefficients(AmReal32 sampleRate)
-    {
-        _sampleRate = sampleRate;
-        _attackCoeff = std::exp(-1.0f / (GetParameter(ATTRIBUTE_ATTACK_MS) * 0.001f * sampleRate));
-        _releaseCoeff = std::exp(-1.0f / (GetParameter(ATTRIBUTE_RELEASE_MS) * 0.001f * sampleRate));
     }
 
     LimiterNode::LimiterNode()
