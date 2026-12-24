@@ -27,6 +27,7 @@
 #include <xsimd/xsimd.hpp>
 #endif // defined(AM_SIMD_INTRINSICS)
 
+#include <bit>
 #include <cmath>
 
 namespace SparkyStudios::Audio::Amplitude
@@ -70,6 +71,17 @@ namespace SparkyStudios::Audio::Amplitude
 #else
     typedef AmAudioSample simd_batch;
 #endif //  defined(AM_SIMD_INTRINSICS)
+
+    /**
+     * @brief Whether a sample is neither infinite nor NaN.
+     *
+     * Tested on the bits: @c std::isfinite() is optimized out by fast-math builds.
+     */
+    AM_INLINE bool IsFinite(AmReal32 value)
+    {
+        constexpr AmUInt32 kExponentMask = 0x7F800000u;
+        return (std::bit_cast<AmUInt32>(value) & kExponentMask) != kExponentMask;
+    }
 
     AM_INLINE constexpr AmSize GetSimdBlockSize()
     {
