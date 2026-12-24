@@ -22,7 +22,7 @@ set_xmakever("3.0.0")
 
 add_repositories("repo xmake/repo", { rootdir = os.scriptdir() })
 
-add_rules("mode.debug", "mode.release")
+add_rules("mode.debug", "mode.release", "mode.releasedbg")
 add_rules("plugin.compile_commands.autoupdate")
 
 -- Custom coverage mode rule for llvm-cov
