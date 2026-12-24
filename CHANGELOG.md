@@ -156,6 +156,9 @@ All notable changes to the Amplitude Audio SDK are recorded here. The format fol
   `m_source` of an event is null when the channel plays another sound by then.
 - `Play` can be called from an event callback when no channel is free, even if it takes the channel of that event.
 - A sound shared by two banks loads when the first of them is unloaded before its files are.
+- The SDK supports macOS 12 and iOS 15 or later. When you build it for Apple platforms, pass the oldest version you target to
+  xmake, for example `xmake f -p iphoneos --target_minver=15.0`. Otherwise, the libraries only target the version of your
+  macOS or of your iOS SDK.
 - The SDK requires FlatBuffers 26.12.11. Install the same version of `flatc`: its generated code only compiles with the
   matching library.
 - `Driver::GetDeviceDescription` and `Amplimix::GetDeviceDescription` return a copy, because the thread of the audio device

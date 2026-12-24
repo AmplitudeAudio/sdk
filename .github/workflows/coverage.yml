@@ -71,7 +71,7 @@ jobs:
       - name: Build iOS Test Runner
         run: |
           xmake c -a
-          xmake f -y -p iphoneos -m debug --unit_tests=y --appledev=simulator
+          xmake f -y -p iphoneos -m debug --unit_tests=y --appledev=simulator --target_minver=15.0
           xmake b -y AmplitudeTests_iOS
 
       - name: List Available Simulators
@@ -364,11 +364,13 @@ jobs:
             os: macos-15-intel
             arch: x86_64
             plat: macosx
+            minver: "12.0"
 
           - name: "macOS arm64 Latest Clang"
             os: macos-15
             arch: arm64
             plat: macosx
+            minver: "12.0"
 
     steps:
       - uses: actions/checkout@v5
@@ -436,7 +438,7 @@ jobs:
 
       - name: Configure
         run: |
-          xmake f -y -a ${{ matrix.config.arch }} -p ${{ matrix.config.plat }} -m coverage ${{ matrix.config.toolchain && format('--toolchain={0}', matrix.config.toolchain) || '' }} --build_samples=n --build_tools=y --unit_tests=y --build_assets=y
+          xmake f -y -a ${{ matrix.config.arch }} -p ${{ matrix.config.plat }} -m coverage ${{ matrix.config.toolchain && format('--toolchain={0}', matrix.config.toolchain) || '' }} ${{ matrix.config.minver && format('--target_minver={0}', matrix.config.minver) || '' }} --build_samples=n --build_tools=y --unit_tests=y --build_assets=y
 
       - name: Build
         run: xmake b -y amplitude_tests amplitude_tests_shared
@@ -525,6 +527,7 @@ jobs:
             os: macos-15
             arch: arm64
             plat: macosx
+            minver: "12.0"
 
     steps:
       - uses: actions/checkout@v5
@@ -562,7 +565,7 @@ jobs:
 
       # The memory statistics are what the tests checking that the audio thread never allocates read.
       - name: Configure
-        run: xmake f -y -a ${{ matrix.config.arch }} -p ${{ matrix.config.plat }} -m release ${{ matrix.config.toolchain && format('--toolchain={0}', matrix.config.toolchain) || '' }} --memory_stats=y --build_samples=n --build_tools=y --unit_tests=y --build_assets=y
+        run: xmake f -y -a ${{ matrix.config.arch }} -p ${{ matrix.config.plat }} -m release ${{ matrix.config.toolchain && format('--toolchain={0}', matrix.config.toolchain) || '' }} ${{ matrix.config.minver && format('--target_minver={0}', matrix.config.minver) || '' }} --memory_stats=y --build_samples=n --build_tools=y --unit_tests=y --build_assets=y
 
       - name: Build
         run: xmake b -y amplitude_tests amplitude_tests_shared
