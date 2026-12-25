@@ -13,6 +13,7 @@
 // limitations under the License.
 
 #include <cstring>
+#include <limits>
 
 #include <SparkyStudios/Audio/Amplitude/Amplitude.h>
 
@@ -41,6 +42,10 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
             // A chunk that claims to go past the end of the file.
             AM_EXPECT_NOT(codec.CanHandleFile(MakeFile({ { "bext", 602 } }, kPcm, 0x7FFFFFFF)));
+
+            // Files cut in the header, or before their format.
+            for (const AmSize size : { AmSize{ 3 }, AmSize{ 11 }, AmSize{ 12 }, AmSize{ 15 }, AmSize{ 12 + 8 + 602 } })
+                AM_EXPECT_NOT(codec.CanHandleFile(MakeFile({ { "bext", 602 } }, kPcm, 0, size)));
 
             // And the whole file decodes.
             const auto decoder = codec.CreateDecoder();
@@ -74,8 +79,10 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             bytes.insert(bytes.end(), tag, tag + 4);
         }
 
-        /// A 16-bit mono file holding 0.5. @p claimedSize replaces the size written for the first chunk, when not 0.
-        static std::shared_ptr<File> MakeFile(const std::vector<Chunk>& leading, AmUInt8 formatTag, AmUInt32 claimedSize = 0)
+        /// A 16-bit mono file holding 0.5. @p claimedSize replaces the size written for the first chunk, when not 0, and
+        /// only the first @p length bytes are kept.
+        static std::shared_ptr<File> MakeFile(const std::vector<Chunk>& leading, AmUInt8 formatTag, AmUInt32 claimedSize = 0,
+            AmSize length = std::numeric_limits<AmSize>::max())
         {
             std::vector<AmUInt8> body;
             AppendTag(body, "WAVE");
@@ -104,6 +111,8 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AppendTag(bytes, "RIFF");
             Append(bytes, static_cast<AmUInt32>(body.size()), 4);
             bytes.insert(bytes.end(), body.begin(), body.end());
+
+            bytes.resize(std::min(bytes.size(), length));
 
             auto file = std::make_shared<MemoryFile>();
             file->Open(bytes.size());

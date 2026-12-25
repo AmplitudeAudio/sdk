@@ -64,7 +64,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 {
                     return mixer.GetAudioClock() >= startClock + secondPass;
                 },
-                1500));
+                kMaxMixedWaitFrames));
 
             AM_EXPECT_EQ(0, counter.ended.load());
             AM_EXPECT_NOT(scenario.stolen->GetState()->IsReal());
@@ -80,7 +80,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 {
                     return counter.ended.load() > 0;
                 },
-                1500));
+                kMaxMixedWaitFrames));
 
             AdvanceFrames(10);
             AM_EXPECT_EQ(1, counter.ended.load());

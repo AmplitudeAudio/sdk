@@ -99,6 +99,22 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 AM_EXPECT_EQ(block == 3, stage.IsFadedOut());
             }
             AM_EXPECT_EQ(0.5f, last);
+
+            // Paused for good: whatever is rendered stays silent.
+            for (int block = 0; block < 3; ++block)
+            {
+                fill(buffer, 0.5f, 0.5f);
+                stage.Process(buffer, 2, kFrames, kRate, true);
+            }
+            AM_EXPECT(stage.IsFadedOut());
+            AM_EXPECT_EQ(0.0f, buffer[0][0]);
+            AM_EXPECT_EQ(0.0f, buffer[1][kFrames - 1]);
+
+            // Nothing to render: the buffer is left alone.
+            fill(buffer, 0.5f, 0.5f);
+            stage.Process(buffer, 2, 0, kRate, true);
+            stage.Process(buffer, 2, kFrames, 0, true);
+            AM_EXPECT_EQ(0.5f, buffer[0][0]);
         }
     };
 
