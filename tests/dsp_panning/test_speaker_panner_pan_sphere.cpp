@@ -39,22 +39,13 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 for (AmUInt16 c = 0; c < layout.GetChannelCount(); ++c)
                     speakers += layout.IsLfe(c) ? 0 : 1;
 
-                // On the horizon it is the direct path's pan law.
-                for (AmInt32 azimuth = -180; azimuth < 180; ++azimuth)
-                {
-                    const SpeakerGains flat = SpeakerPanner::Pan(static_cast<AmReal32>(azimuth), 0.0f, layout);
-                    const SpeakerGains sphere = SpeakerPanner::PanSphere(static_cast<AmReal32>(azimuth), 0.0f, layout);
-                    for (AmUInt16 c = 0; c < layout.GetChannelCount(); ++c)
-                        AM_EXPECT(std::abs(flat[c] - sphere[c]) <= 1e-6f);
-                }
-
                 // Power is preserved everywhere, gains are finite and non-negative, the LFE stays silent.
                 for (AmInt32 elevation = -90; elevation <= 90; elevation += 15)
                 {
                     for (AmInt32 azimuth = -180; azimuth < 180; azimuth += 5)
                     {
                         const SpeakerGains g =
-                            SpeakerPanner::PanSphere(static_cast<AmReal32>(azimuth), static_cast<AmReal32>(elevation), layout);
+                            SpeakerPanner::Pan(static_cast<AmReal32>(azimuth), static_cast<AmReal32>(elevation), layout);
                         AmReal64 power = 0.0;
                         for (AmUInt16 c = 0; c < layout.GetChannelCount(); ++c)
                         {
@@ -70,7 +61,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 // Straight up or down: every speaker gets the same share; out-of-range elevations clamp.
                 for (const AmReal32 elevation : { 90.0f, -90.0f, 120.0f, -135.0f })
                 {
-                    const SpeakerGains g = SpeakerPanner::PanSphere(37.0f, elevation, layout);
+                    const SpeakerGains g = SpeakerPanner::Pan(37.0f, elevation, layout);
                     const AmReal32 share = 1.0f / std::sqrt(static_cast<AmReal32>(speakers));
                     for (AmUInt16 c = 0; c < layout.GetChannelCount(); ++c)
                         AM_EXPECT(std::abs(g[c] - (layout.IsLfe(c) ? 0.0f : share)) <= 1e-5f);
@@ -82,15 +73,15 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                     if (layout.IsLfe(c) || speakers == 1)
                         continue;
 
-                    const SpeakerGains g = SpeakerPanner::PanSphere(layout.GetAzimuth(c), 0.0f, layout);
+                    const SpeakerGains g = SpeakerPanner::Pan(layout.GetAzimuth(c), 0.0f, layout);
                     AM_EXPECT(std::abs(g[c] - 1.0f) <= 1e-5f);
                 }
             }
 
-            // Stereo: a rear direction folds to its mirror in front, as Pan does, at any elevation.
+            // Stereo: a rear direction folds to its mirror in front, at any elevation.
             const ChannelLayout& stereo = ChannelLayout::Get(eChannelLayout_Stereo);
-            const SpeakerGains rear = SpeakerPanner::PanSphere(150.0f, 30.0f, stereo);
-            const SpeakerGains front = SpeakerPanner::PanSphere(30.0f, 30.0f, stereo);
+            const SpeakerGains rear = SpeakerPanner::Pan(150.0f, 30.0f, stereo);
+            const SpeakerGains front = SpeakerPanner::Pan(30.0f, 30.0f, stereo);
             AM_EXPECT(std::abs(rear[0] - front[0]) <= 1e-6f && std::abs(rear[1] - front[1]) <= 1e-6f);
         }
     };

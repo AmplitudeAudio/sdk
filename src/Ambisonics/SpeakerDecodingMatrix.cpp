@@ -116,7 +116,7 @@ namespace SparkyStudios::Audio::Amplitude
 
             gridWeights[k] = points[k].weight;
 
-            const SpeakerGains gains = SpeakerPanner::PanSphere(static_cast<AmReal32>(azimuth), static_cast<AmReal32>(elevation), layout);
+            const SpeakerGains gains = SpeakerPanner::Pan(static_cast<AmReal32>(azimuth), static_cast<AmReal32>(elevation), layout);
             for (AmUInt16 s = 0; s < outputs; ++s)
                 if (!layout.IsLfe(s))
                     for (AmUInt32 c = 0; c < channels; ++c)

@@ -29,7 +29,7 @@ namespace SparkyStudios::Audio::Amplitude
      * @brief Immutable AllRAD decoder from a 3D SN3D/ACN sound field to a channel layout's speakers.
      *
      * The sound field is decoded onto a weighted Gauss-Legendre product grid, and each grid direction is panned onto the
-     * speakers with SpeakerPanner::PanSphere, so a source on the horizon lands where the direct path puts it. The matrix
+     * speakers with SpeakerPanner::Pan, so a source on the horizon lands where the direct path puts it. The matrix
      * gives a point source unit power on average (the direct path's Σg² = 1); the high-frequency gains are max-rE
      * weights scaled so the high band has the low band's energy. Built once per layout and order and shared.
      */
