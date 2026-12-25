@@ -321,15 +321,13 @@ namespace SparkyStudios::Audio::Amplitude
         std::atomic<bool> _loaded; // Set by a loading thread, once everything else it loads is there.
 
         std::shared_ptr<Codec> _codec;
-        std::shared_ptr<Codec::Decoder> _decoder;
 
         bool _stream;
         bool _loop;
         AmUInt32 _loopCount;
 
-        SoundChunk* _soundData;
+        SoundChunk* _soundData; // The decoded file, shared by every instance. Null for a streamed sound.
         SoundFormat _format;
-        RefCounter _soundDataRefCounter;
 
         RtpcValue _nearFieldGain;
         RtpcValue _spread;
