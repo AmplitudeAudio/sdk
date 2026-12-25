@@ -28,7 +28,7 @@ namespace SparkyStudios::Audio::Amplitude
     public:
         explicit RobotizeFilterInstance(RobotizeFilter* parent);
 
-        void AdvanceFrame(AmTime deltaTime) override;
+        void Process(const AudioBuffer& in, AudioBuffer& out, AmUInt64 frames, AmUInt32 sampleRate) override;
 
     protected:
         void ProcessChannel(const AudioBuffer& in, AudioBuffer& out, AmUInt16 channel, AmUInt64 frames, AmUInt32 sampleRate) override;
@@ -36,7 +36,8 @@ namespace SparkyStudios::Audio::Amplitude
     private:
         static AmReal32 GenerateWaveform(AmInt32 waveform, AmReal32 p);
 
-        AmTime _duration;
+        // Position in the waveform at the start of the next block, in the [0, 1) range.
+        AmReal64 _phase;
     };
 
     class RobotizeFilter final : public Filter

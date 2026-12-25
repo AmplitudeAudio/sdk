@@ -60,18 +60,6 @@ namespace SparkyStudios::Audio::Amplitude
         ampoolfree(eMemoryPoolKind_Filtering, _temp);
         _temp = nullptr;
 
-        if (_sumPhase != nullptr)
-        {
-            ampoolfree(eMemoryPoolKind_Filtering, _sumPhase);
-            _sumPhase = nullptr;
-        }
-
-        if (_lastPhase != nullptr)
-        {
-            ampoolfree(eMemoryPoolKind_Filtering, _lastPhase);
-            _lastPhase = nullptr;
-        }
-
         if (_window != nullptr)
         {
             ampoolfree(eMemoryPoolKind_Filtering, _window);
@@ -128,14 +116,6 @@ namespace SparkyStudios::Audio::Amplitude
         _fft.Initialize(n);
         _sc.Resize(FFT::GetOutputSize(n), true);
 
-        // Phase accumulators are indexed by (bin + channel * STFT_WINDOW_SIZE)
-        const AmSize phaseSize = n * kAmMaxSupportedChannelCount * sizeof(AmReal32);
-        _sumPhase = static_cast<AmReal32Buffer>(ampoolmalloc(eMemoryPoolKind_Filtering, phaseSize));
-        _lastPhase = static_cast<AmReal32Buffer>(ampoolmalloc(eMemoryPoolKind_Filtering, phaseSize));
-
-        std::memset(_sumPhase, 0, phaseSize);
-        std::memset(_lastPhase, 0, phaseSize);
-
         // Streaming overlap-add state, per channel.
         _window = static_cast<AmReal32Buffer>(ampoolmalloc(eMemoryPoolKind_Filtering, n * sizeof(AmReal32)));
         _inHistory =
@@ -163,7 +143,6 @@ namespace SparkyStudios::Audio::Amplitude
 
     void FFTFilterInstance::Process(const AudioBuffer& in, AudioBuffer& out, AmUInt64 frames, AmUInt32 sampleRate)
     {
-        AMPLITUDE_ASSERT(_sumPhase != nullptr && _lastPhase != nullptr);
         AMPLITUDE_ASSERT(in.GetChannelCount() <= kAmMaxSupportedChannelCount);
 
         FilterInstance::Process(in, out, frames, sampleRate);
@@ -273,77 +252,6 @@ namespace SparkyStudios::Audio::Amplitude
 
             fft.re()[s] = std::sqrt(r * r + i * i);
             fft.im()[s] = std::atan2(i, r);
-        }
-    }
-
-    void FFTFilterInstance::MagPhase2MagFreq(SplitComplex& fft, AmUInt32 samples, AmUInt32 sampleRate, AmUInt16 channel)
-    {
-        // Expected per-hop phase advance for bin s: 2*pi*s*H/N.
-        const AmReal32 expect = 2.0f * AM_PI32 * (static_cast<AmReal32>(STFT_WINDOW_HALF) / static_cast<AmReal32>(STFT_WINDOW_SIZE));
-        const AmReal32 freqPerBin = static_cast<AmReal32>(sampleRate) / static_cast<AmReal32>(STFT_WINDOW_SIZE);
-
-        for (AmUInt32 s = 0; s < samples; s++)
-        {
-            // get true frequency from analysis arrays
-            const AmReal32 pha = fft.im()[s];
-
-            // compute phase difference
-            AmReal32 freq = pha - _lastPhase[s + channel * STFT_WINDOW_SIZE];
-            _lastPhase[s + channel * STFT_WINDOW_SIZE] = pha;
-
-            // subtract expected phase difference
-            freq -= static_cast<AmReal32>(s) * expect;
-
-            // map delta phase into +/- Pi interval (truncation toward zero, as
-            // in the reference phase vocoder: floor would mis-wrap values in
-            // (-Pi, 0) by an extra 2*Pi, i.e. a +2-bin true-frequency error)
-            auto qpd = static_cast<AmInt32>(freq / AM_PI32);
-
-            if (qpd >= 0)
-                qpd += qpd & 1;
-            else
-                qpd -= qpd & 1;
-
-            freq -= AM_PI32 * static_cast<AmReal32>(qpd);
-
-            // get deviation from bin frequency, in bins: dphi per bin is 2*pi*H/N
-            freq = freq * (static_cast<AmReal32>(STFT_WINDOW_SIZE) / (2.0f * AM_PI32 * static_cast<AmReal32>(STFT_WINDOW_HALF)));
-
-            // compute the k-th partials' true frequency
-            freq = s * freqPerBin + freq * freqPerBin;
-
-            // store magnitude and true frequency in analysis arrays
-            fft.im()[s] = freq;
-        }
-    }
-
-    void FFTFilterInstance::MagFreq2MagPhase(SplitComplex& fft, AmUInt32 samples, AmUInt32 sampleRate, AmUInt16 channel)
-    {
-        // Expected per-hop phase advance for bin s: 2*pi*s*H/N.
-        const AmReal32 expect = 2.0f * AM_PI32 * (static_cast<AmReal32>(STFT_WINDOW_HALF) / static_cast<AmReal32>(STFT_WINDOW_SIZE));
-        const AmReal32 freqPerBin = static_cast<AmReal32>(sampleRate) / static_cast<AmReal32>(STFT_WINDOW_SIZE);
-
-        for (AmUInt32 s = 0; s < samples; s++)
-        {
-            // get true frequency from synthesis arrays
-            const AmReal32 freq = fft.im()[s];
-
-            AmReal32 pha = freq;
-
-            // subtract bin mid-frequency
-            pha -= static_cast<AmReal32>(s) * freqPerBin;
-
-            // get bin deviation from freq deviation
-            pha /= freqPerBin;
-
-            // convert the bin deviation into a per-hop phase advance
-            pha *= 2.0f * AM_PI32 * (static_cast<AmReal32>(STFT_WINDOW_HALF) / static_cast<AmReal32>(STFT_WINDOW_SIZE));
-
-            // add the overlap phase advance back in
-            pha += static_cast<AmReal32>(s) * expect;
-
-            _sumPhase[s + channel * STFT_WINDOW_SIZE] += pha;
-            fft.im()[s] = _sumPhase[s + channel * STFT_WINDOW_SIZE];
         }
     }
 

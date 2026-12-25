@@ -37,9 +37,11 @@ namespace SparkyStudios::Audio::Amplitude
     private:
         void InitBuffer(AmUInt16 channels, AmUInt32 sampleRate);
 
+        [[nodiscard]] AmUInt32 GetMaxDelay(AmUInt32 sampleRate) const;
+        [[nodiscard]] AmReal64 GetModulationStep(AmUInt32 sampleRate) const;
+
         AmReal32Buffer _buffer;
         AmUInt32 _bufferLength;
-        AmUInt32 _bufferOffset;
         AmUInt32 _offset;
         AmReal64 _index;
     };

@@ -17,6 +17,8 @@
 #ifndef _AM_IMPLEMENTATION_DSP_FILTERS_DC_REMOVAL_FILTER_H
 #define _AM_IMPLEMENTATION_DSP_FILTERS_DC_REMOVAL_FILTER_H
 
+#include <vector>
+
 #include <SparkyStudios/Audio/Amplitude/DSP/Filter.h>
 
 namespace SparkyStudios::Audio::Amplitude
@@ -38,7 +40,8 @@ namespace SparkyStudios::Audio::Amplitude
         void InitializeBuffer(AmUInt16 channels, AmUInt32 sampleRate);
 
         AmAlignedReal32Buffer _buffer;
-        AmAlignedReal32Buffer _totals;
+        // Running sums, in double precision so that rounding errors don't build up into an offset over time.
+        std::vector<AmReal64> _totals;
         AmUInt64 _bufferLength;
         AmUInt64 _offset;
     };
