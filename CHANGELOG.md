@@ -15,9 +15,14 @@ First release of the Amplitude Audio SDK, a cross-platform and data-driven audio
 #### Engine
 
 - Projects are described by asset files: engine configuration, buses, sounds, collections, switches, switch containers,
-  events, effects, attenuations, RTPCs, pipelines and sound banks. They are written in JSON and compiled with `flatc`.
+  events, effects, attenuations, RTPCs, pipelines and sound banks. They are written in JSON, then compiled to binary
+  files.
 - Sound banks load from a file or from memory. Their sound files load in the background, once the game calls
   `Engine::StartLoadSoundFiles`.
+- Asset files are checked before they are used: one that is truncated, corrupted or incomplete is refused, with the reason
+  in the log. A sound bank with an asset that does not load is refused as a whole.
+- Compiled assets carry the version of their format, `AM_DATA_FORMAT_VERSION`. The engine refuses the ones without a
+  version, and the ones out of the range it supports. Every 1.x version of the engine will load the assets of 1.0.0.
 - Entities, listeners, rooms and environments represent the game world. The sounds of an entity (`Entity` scope) are
   affected by the room and the environments they are in. The engine finds the room from the shapes of the rooms, or the
   game sets it when `track_rooms` is `true`. The game sets the amount of each environment, or the engine computes it
@@ -68,21 +73,26 @@ First release of the Amplitude Audio SDK, a cross-platform and data-driven audio
   pipeline of the sample project is made for headphones and stereo.
 - Attenuation with distance and by zone (box, capsule, cone, sphere), air absorption, obstruction, occlusion,
   directivity of sources and listeners, and near-field effect.
+- Doppler effect for entities, listeners and sounds that move, set by `sound_speed` and `doppler_factor`. A movement
+  faster than sound is taken as a teleport, and has no Doppler effect. Neither do channels that play from many positions.
 - Early reflections from the walls of rooms with predefined or custom materials, and reverberation.
 
 #### Effects
 
 - Filters: `BassBoost`, `BiquadResonant`, `CompressorFilter`, `DCRemoval`, `Delay`, `Equalizer`, `Flanger`, `Lofi`,
-  `MonoPole`, `PitchShift`, `Robotize` and `WaveShaper`.
+  `MonoPole`, `PitchShift`, `Robotize` and `WaveShaper`. `PitchShift` delays the sound by 1024 frames, about 21 ms at
+  48 kHz.
 - Reverbs, used as pipeline nodes: `Freeverb`, `Dattorro` and `RoomReverb`.
-- Environments apply an effect to the sounds inside them.
+- Environments add an effect to the sounds inside them, on top of the original sound. The `Wet` parameter of the
+  effect scales the amount of the environment.
 
 #### Files, codecs and devices
 
 - WAV, MP3 and AMS (ADPCM, mono or stereo) codecs.
 - File systems for the disk, for packages (`.ampk`, with optional LZ4 compression), for Android assets and for iOS
   bundles.
-- Audio devices through miniaudio, and a null driver when there is no device.
+- Audio devices through miniaudio, and a null driver when there is no device. On iOS, the audio restarts after an
+  interruption, such as a call.
 
 #### Plugins
 
@@ -105,6 +115,8 @@ First release of the Amplitude Audio SDK, a cross-platform and data-driven audio
 - Building the SDK requires a C++20 compiler, [xmake](https://xmake.io), and `flatc` 26.12.11: the code it generates
   only compiles with the FlatBuffers library of the same version. If xmake does not find that version, update its
   package list with `xmake repo -u`.
+- Compile the assets with `scripts/build_project.py`, or with a tool that writes the version of their format in the
+  `header` field. `flatc` alone does not.
 - When you build the SDK for macOS or iOS, pass the oldest version you target, for example
   `xmake f -p iphoneos --target_minver=15.0`. For macOS, also set the environment variable `MACOSX_DEPLOYMENT_TARGET`
   to that version. Otherwise, the libraries only target the version of your macOS or of your iOS SDK. Rebuild the
@@ -114,12 +126,13 @@ First release of the Amplitude Audio SDK, a cross-platform and data-driven audio
 
 #### Engine
 
-- The Doppler effect is not applied: `doppler_factor` is read, but changes nothing.
 - The `Seek` action of events does nothing. Use `Channel::SetPlaybackPosition`.
 - The sounds of a collection play with their own effect, attenuation and spatialization, not with those of the
   collection. For gain and pitch it is the opposite: only those of the collection apply. The ones set on its entries, or
   on the sounds, are ignored.
 - When the current state of a switch container plays several sounds, the first one that ends stops the others.
+- A playing switch container stops when its switch goes to a state it has no sound for, and does not start again when the
+  switch leaves that state.
 - A sound that is not streamed is decoded when it starts, on the thread that calls `Engine::AdvanceFrame`, unless it is
   already playing. Long sounds can delay that frame: stream them.
 - Every loaded sound keeps its file open.
@@ -129,11 +142,10 @@ First release of the Amplitude Audio SDK, a cross-platform and data-driven audio
 #### Spatial audio
 
 - The reverberation and reflections of a sound stop with it, instead of fading out.
-- The damping of the `Reverb` and `Freeverb` nodes is inverted: rooms with hard walls sound the dullest. `Dattorro` and
-  `RoomReverb` ignore the materials of the room. With all of them, the reverberation depends on the proportions of the
-  room, not on its size.
-- A sound gets louder as soon as it enters an environment, by up to 6 dB, because the effect adds a second copy of the
-  original signal. The copy fades as the amount of the environment grows, and is gone at 1.
+- The reverberation of a room depends on its proportions, not on its size. `Dattorro` also ignores the materials of the
+  walls.
+- An environment cannot replace the original sound: a low-pass filter does not muffle it, but makes its low frequencies up
+  to 6 dB louder.
 - Obstruction, occlusion and room gain change in steps, which can be heard when they change fast.
 - With HRTF, when the instances of a channel share one playback position, their directions sweep from one to the next in
   each block, so they sound blurred.
@@ -141,14 +153,11 @@ First release of the Amplitude Audio SDK, a cross-platform and data-driven audio
 
 #### Effects
 
-- `DCRemoval`, `PitchShift`, `Robotize`, and `Flanger` on stereo sounds do not give the expected result.
-- `BiquadResonant` is unstable when its frequency is above half of the output sample rate.
-- The `Dattorro` reverb buzzes.
 - Fades with the `Linear` fader make a very faint tick when they start and end, at about -82 dBFS.
 
 #### Platforms
 
-- On iOS, the audio does not restart after an interruption, such as a call. Opening a file reads all of it, packages
-  included.
+- On iOS, opening a file reads all of it, packages included. The restart after an interruption is only tried once: if the
+  system refuses it, the game stays silent.
 - The CMake package does not list the libraries the static SDK depends on, such as LZ4 and the system libraries of your
   platform: link them yourself, or use the shared library.
