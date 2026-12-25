@@ -315,6 +315,7 @@ namespace SparkyStudios::Audio::Amplitude
             const auto& nodeName = nodeDef->name()->str();
             const auto& nodeId = nodeDef->id();
             const auto* inputs = nodeDef->consume();
+            const flatbuffers::uoffset_t inputCount = inputs != nullptr ? inputs->size() : 0;
 
             auto node = Node::Find(nodeName);
             std::shared_ptr<NodeInstance> nodeInstance = nullptr;
@@ -381,16 +382,16 @@ namespace SparkyStudios::Audio::Amplitude
                     return nullptr;
                 }
 
-                if (!AM_BETWEEN(inputs->size(), node->GetMinInputCount(), node->GetMaxInputCount()))
+                if (!AM_BETWEEN(inputCount, node->GetMinInputCount(), node->GetMaxInputCount()))
                 {
                     amLogError(
                         "The node '%s' requires %zu to %zu input(s), but %d were provided.", nodeName.c_str(), node->GetMinInputCount(),
-                        node->GetMaxInputCount(), inputs->size());
+                        node->GetMaxInputCount(), inputCount);
                     return nullptr;
                 }
 
                 std::vector<AmObjectID> connectedNodes;
-                for (flatbuffers::uoffset_t j = 0, m = inputs->size(); j < m; ++j)
+                for (flatbuffers::uoffset_t j = 0, m = inputCount; j < m; ++j)
                 {
                     const AmObjectID producerNodeId = inputs->Get(j);
 

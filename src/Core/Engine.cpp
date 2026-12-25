@@ -25,6 +25,7 @@
 
 #include <SparkyStudios/Audio/Amplitude/Amplitude.h>
 
+#include <Core/DefinitionVerifier.h>
 #include <Core/Engine.h>
 #include <Core/EngineInternalState.h>
 #include <Core/Event.h>
@@ -1030,6 +1031,13 @@ namespace SparkyStudios::Audio::Amplitude
             return false;
         }
 
+        if (!VerifyDefinition<EngineConfigDefinition>(_configSrc))
+        {
+            amLogError("Invalid audio config file at path '" AM_OS_CHAR_FMT "'.", _configFilePath.c_str());
+            _configSrc.clear();
+            return false;
+        }
+
         return Initialize(GetEngineConfigDefinition());
     }
 
@@ -1176,7 +1184,7 @@ namespace SparkyStudios::Audio::Amplitude
 
         // Load the audio buses.
         if (const AmOsString& busesFilePath = AM_STRING_TO_OS_STRING(config->buses_file()->c_str());
-            !LoadFile(_fs->OpenFile(busesFilePath), &_state->buses_source))
+            !LoadFile(_fs->OpenFile(busesFilePath), &_state->buses_source) || !VerifyDefinition<BusDefinitionList>(_state->buses_source))
         {
             amLogCritical("Could not load audio bus file.");
             Deinitialize();
@@ -1406,9 +1414,12 @@ namespace SparkyStudios::Audio::Amplitude
                 _state->sound_bank_map[id] = std::move(soundBank);
                 outID = id;
             }
-            else if (findIt != _state->sound_bank_id_map.end())
+            else
             {
-                _state->sound_bank_id_map.erase(findIt);
+                ReleaseUnusedRtpcs(_state);
+
+                if (findIt != _state->sound_bank_id_map.end())
+                    _state->sound_bank_id_map.erase(findIt);
             }
         }
         else
@@ -1431,6 +1442,9 @@ namespace SparkyStudios::Audio::Amplitude
         outID = kAmInvalidObjectId;
         bool success = true;
 
+        if (!VerifyDefinition<SoundBankDefinition>(ptr, size))
+            return false;
+
         const auto* soundBankDefinition = Amplitude::GetSoundBankDefinition(ptr);
         const AmOsString filename = AM_STRING_TO_OS_STRING(soundBankDefinition->name()->str());
 
@@ -1449,9 +1463,12 @@ namespace SparkyStudios::Audio::Amplitude
                 _state->sound_bank_map[id] = std::move(soundBank);
                 outID = id;
             }
-            else if (findIt != _state->sound_bank_id_map.end())
+            else
             {
-                _state->sound_bank_id_map.erase(findIt);
+                ReleaseUnusedRtpcs(_state);
+
+                if (findIt != _state->sound_bank_id_map.end())
+                    _state->sound_bank_id_map.erase(findIt);
             }
         }
         else
@@ -2731,6 +2748,19 @@ namespace SparkyStudios::Audio::Amplitude
 
         _state->paused = pause;
 
+        // The game may have moved its objects in the meantime, which would all count as the movement of a single frame.
+        if (!pause)
+        {
+            for (auto&& entity : _state->entity_list)
+                entity.RestartMotion();
+
+            for (auto&& listener : _state->listener_list)
+                listener.RestartMotion();
+
+            for (auto&& channel : _state->playing_channel_list)
+                channel.RestartMotion();
+        }
+
         for (PriorityList& list = _state->playing_channel_list; auto&& state : list)
         {
             if (!state.Paused() && state.IsReal())
@@ -2748,19 +2778,6 @@ namespace SparkyStudios::Audio::Amplitude
                     // Resumed all channels that were not explicitly paused.
                     state.GetRealChannel().Resume();
                 }
-        // The game may have moved its objects in the meantime, which would all count as the movement of a single frame.
-        if (!pause)
-        {
-            for (auto&& entity : _state->entity_list)
-                entity.RestartMotion();
-
-            for (auto&& listener : _state->listener_list)
-                listener.RestartMotion();
-
-            for (auto&& channel : _state->playing_channel_list)
-                channel.RestartMotion();
-        }
-
             }
         }
     }

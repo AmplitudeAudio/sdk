@@ -226,6 +226,9 @@ table EngineConfigDefinition {
 
   /// Configures the streaming of sounds decoded on the fly.
   streaming:StreamingConfig;
+
+  /// Written by the compiler. Do not set it in the source of the asset.
+  header:DataHeader;
 }
 
 root_type EngineConfigDefinition;

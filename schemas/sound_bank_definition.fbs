@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+include "common.fbs";
+
 namespace SparkyStudios.Audio.Amplitude;
 
 /// A SoundBankDefinition defines the list of sounds and events
@@ -62,6 +64,9 @@ table SoundBankDefinition {
   /// one SoundBank and can only be used in parameters once it has been
   /// loaded by at least one SoundBank.
   effects:[string];
+
+  /// Written by the compiler. Do not set it in the source of the asset.
+  header:DataHeader;
 }
 
 root_type SoundBankDefinition;

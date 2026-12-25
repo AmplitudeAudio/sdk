@@ -273,7 +273,10 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             const auto empty = builder.CreateVector(none);
             const auto rtpc = builder.CreateVector(std::vector{ builder.CreateString("does_not_exist.amrtpc") });
             const auto name = builder.CreateString("broken");
-            builder.Finish(CreateSoundBankDefinition(builder, 987, name, empty, empty, empty, empty, empty, empty, rtpc, empty));
+            const auto header = CreateDataHeader(builder, DataFormatVersion_Current);
+            builder.Finish(
+                CreateSoundBankDefinition(builder, 987, name, empty, empty, empty, empty, empty, empty, rtpc, empty, header),
+                SoundBankDefinitionIdentifier());
 
             AmBankID id = kAmInvalidObjectId;
             AM_EXPECT_NOT(amEngine->LoadSoundBankFromMemoryView(builder.GetBufferPointer(), builder.GetSize(), id));

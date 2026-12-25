@@ -18,9 +18,11 @@
 import getopt
 import glob
 import os
+import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 # The path to the Amplitude Audio SDK
@@ -192,6 +194,35 @@ def run_subprocess(argv: list[str]) -> None:
         raise BuildError(argv, process.returncode)
 
 
+def stamp_format_version(definition: str) -> str:
+    """
+    Add to the JSON source of an asset the version of the format it is compiled to.
+
+    The version is given by name: flatc finds its value in the schema.
+
+    Args:
+        definition: The JSON source of the asset.
+
+    Returns:
+        The JSON source to compile.
+
+    Raises:
+        ValueError: If the source is not a JSON object, or already sets its header.
+    """
+
+    # flatc accepts comments, which may hold braces.
+    start = re.match(r"(?:\s|//[^\n]*|/\*.*?\*/)*\{", definition, re.DOTALL)
+    if start is None:
+        raise ValueError("The source is not a JSON object.")
+    if re.search(r'[{,\s]"?header"?\s*:\s*\{', definition):
+        raise ValueError("The header is written by this script. Remove it from the source.")
+
+    fields = definition[start.end() :]
+    separator = "" if fields.lstrip().startswith("}") else ","
+    header = '"header": {"format_version": "Current"}'
+    return start.group() + header + separator + fields
+
+
 def convert_json_to_flatbuffers_binary(
     flatc: str, json: str, schema: str, out_dir: str, schema_path: str
 ) -> None:
@@ -209,7 +240,8 @@ def convert_json_to_flatbuffers_binary(
         schema_path: Path to the directory containing additional schema files.
 
     Raises:
-        BuildError: If the FlatBuffers compiler process returns a non-zero exit code,
+        BuildError: If the JSON file cannot be stamped with the version of the format, or
+                    if the FlatBuffers compiler process returns a non-zero exit code,
                     indicating a failure in the conversion process.
 
     Note:
@@ -217,7 +249,21 @@ def convert_json_to_flatbuffers_binary(
         is written to the specified output directory.
     """
 
-    run_subprocess([flatc, "-o", out_dir, "-I", schema_path, "-b", schema, json])
+    with open(json, encoding="utf-8-sig") as source:
+        try:
+            definition = stamp_format_version(source.read())
+        except ValueError as error:
+            raise BuildError(["stamp_format_version", json], 1, str(error)) from error
+
+    # Next to the output, whose path flatc has to open anyway.
+    with tempfile.TemporaryDirectory(dir=out_dir) as directory:
+        stamped = os.path.join(directory, os.path.basename(json))
+        with open(stamped, "w", encoding="utf-8") as target:
+            _ = target.write(definition)
+
+        run_subprocess(
+            [flatc, "-o", out_dir, "-I", schema_path, "-b", schema, stamped]
+        )
 
 
 def needs_rebuild(source: str, target: str) -> bool:

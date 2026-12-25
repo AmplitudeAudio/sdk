@@ -31,6 +31,9 @@ table EffectDefinition {
   /// The effect settings values. These values are ordered in the same
   /// parameters order in the selected effect.
   parameters:[RtpcCompatibleValue];
+
+  /// Written by the compiler. Do not set it in the source of the asset.
+  header:DataHeader;
 }
 
 root_type EffectDefinition;
