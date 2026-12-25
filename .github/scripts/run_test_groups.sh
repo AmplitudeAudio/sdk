@@ -86,7 +86,7 @@ while read -r group; do
   fi
 
   echo "::group::$group"
-  grep -E "FAILED|ERROR: |WARNING: ThreadSanitizer|runtime error:|SUMMARY: " "$LOGS/$group.log" | sort | uniq -c | head -50
+  grep -E "FAILED|TEST FAILURE|ERROR: |WARNING: ThreadSanitizer|runtime error:|SUMMARY: " "$LOGS/$group.log" | sort | uniq -c | head -50
   tail -n 60 "$LOGS/$group.log"
   echo "::endgroup::"
 done <<< "$GROUPS_LIST"
