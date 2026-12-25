@@ -29,8 +29,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
     public:
         void Run() override
         {
-            // Dattorro takes its color from the size of the room only.
-            for (const char* algorithm : { "Freeverb", "RoomReverb" })
+            for (const char* algorithm : { "Freeverb", "RoomReverb", "Dattorro" })
             {
                 const AmReal32 marble = RenderHighFrequencyTail(algorithm, eRoomWallMaterialType_Marble);
                 const AmReal32 drapes = RenderHighFrequencyTail(algorithm, eRoomWallMaterialType_HeavyDrapes);

@@ -40,6 +40,8 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             RoomInternalState roomState;
             roomState.SetId(10);
             roomState.SetDimensions({ 12.0f, 6.0f, 8.0f });
+            for (AmUInt32 wall = 0; wall < kAmRoomSurfaceCount; ++wall)
+                roomState.SetWallMaterial(static_cast<eRoomWall>(wall), RoomWallMaterial(eRoomWallMaterialType_Marble));
             fplutil::intrusive_list roomList(&RoomInternalState::node);
             roomList.push_back(roomState);
             roomState.Update(0.0);
@@ -90,6 +92,8 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             RoomInternalState roomState;
             roomState.SetId(10);
             roomState.SetDimensions({ 12.0f, 6.0f, 8.0f });
+            for (AmUInt32 wall = 0; wall < kAmRoomSurfaceCount; ++wall)
+                roomState.SetWallMaterial(static_cast<eRoomWall>(wall), RoomWallMaterial(eRoomWallMaterialType_Marble));
             fplutil::intrusive_list roomList(&RoomInternalState::node);
             roomList.push_back(roomState);
             roomState.Update(0.0);

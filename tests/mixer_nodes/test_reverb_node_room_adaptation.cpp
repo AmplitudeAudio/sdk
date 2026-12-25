@@ -51,6 +51,8 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             roomState.SetId(10);
             constexpr AmVector3 dimensions = { 12.0f, 6.0f, 8.0f };
             roomState.SetDimensions(dimensions);
+            for (AmUInt32 wall = 0; wall < kAmRoomSurfaceCount; ++wall)
+                roomState.SetWallMaterial(static_cast<eRoomWall>(wall), RoomWallMaterial(eRoomWallMaterialType_Marble));
 
             fplutil::intrusive_list roomList(&RoomInternalState::node);
             roomList.push_back(roomState);
@@ -85,6 +87,12 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             }
 
             AM_EXPECT(totalEnergy > 0.0f);
+
+            // 3. Walls that reflect nothing do not reverberate
+            for (AmUInt32 wall = 0; wall < kAmRoomSurfaceCount; ++wall)
+                roomState.SetWallMaterial(static_cast<eRoomWall>(wall), RoomWallMaterial(eRoomWallMaterialType_Transparent));
+            roomState.Update(0.0);
+            AM_EXPECT(processor->Process(&in) == nullptr);
         }
     };
 

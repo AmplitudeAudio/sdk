@@ -310,6 +310,7 @@ namespace SparkyStudios::Audio::Amplitude
         AM_INLINE void SetWallMaterial(eRoomWall wall, const RoomWallMaterial& material)
         {
             _materials[static_cast<AmSize>(wall)] = material;
+            _needUpdate = true;
         }
 
         [[nodiscard]] AM_INLINE const RoomWallMaterial& GetWallMaterial(eRoomWall wall) const

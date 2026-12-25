@@ -45,6 +45,7 @@ namespace Freeverb
             AmConstAudioSampleBuffer inputL, AmConstAudioSampleBuffer inputR, AmAudioSampleBuffer outputL, AmAudioSampleBuffer outputR, AmUInt64 frames, AmUInt32 skip);
         void SetRoomSize(AmReal32 value);
         AmReal32 GetRoomSize() const;
+        void SetFeedback(AmReal32 value);
         void SetDamp(AmReal32 value);
         AmReal32 GetDamp() const;
         void SetWet(AmReal32 value);

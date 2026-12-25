@@ -37,7 +37,9 @@ namespace SparkyStudios::Audio::Amplitude::Internal
     private:
         static constexpr AmUInt32 kNumDattaroTaps = 14;
         static constexpr AmUInt32 kNumFixedDelays = 5;
-        static constexpr AmUInt32 kNumDattaroGains = 5;
+        static constexpr AmUInt32 kNumDattaroGains = 4;
+
+        void SetReverbTime(AmReal32 reverbTime);
 
         ReverbFilters _delays[9];
 
@@ -47,6 +49,13 @@ namespace SparkyStudios::Audio::Amplitude::Internal
         AmReal32 _gains[kNumDattaroGains];
         AmUInt32 _fixedDelayLengths[kNumFixedDelays];
         AmReal32 _sigL, _sigR;
+        AmReal32 _damping = 0.4f; // The cut-off of the low-pass filters of the tank, from 0 to 1.
+
+        // The tank loses nothing by itself: what each of its delays loses, in proportion to its length, sets the reverb time.
+        AmReal32 _reverbTime = -1.0f;
+        AmReal32 _delayDecays[4];
+        AmReal32 _allPassDecays[4]; // Of the all-pass filters 4 to 7.
+        AmReal32 _tapDecays[kNumDattaroTaps];
     };
 } // namespace SparkyStudios::Audio::Amplitude
 
