@@ -393,7 +393,7 @@ namespace SparkyStudios::Audio::Amplitude
 
     // Given a playing sound, find where a new sound with the given priority should
     // be inserted into the list.
-    PriorityList::iterator FindInsertionPoint(PriorityList* list, AmReal32 priority);
+    PriorityList::iterator FindInsertionPoint(PriorityList* list, const ChannelPriority& priority);
 
     // Given a playing sound's insertion point and the current priority and free lists,
     // find or allocate a ChannelInternalState for the new sound.

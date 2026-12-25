@@ -134,7 +134,7 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
             return json.str();
         }
 
-        /// The glide sound's pitch curve. The engine normalises a curve's x over the RTPC's own value range, so the
+        /// The glide sound's pitch curve, and its priority. The engine normalises a curve's x over the RTPC's own value range, so the
         /// identity over [0.25, 4] is a straight run from 0 to 1 in x.
         std::string GlideSoundJson(std::uint64_t id)
         {
@@ -143,7 +143,9 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
                  << "\"gain\":{\"kind\":\"Static\",\"value\":1},"
                  << "\"pitch\":{\"kind\":\"RTPC\",\"value\":1,\"rtpc\":{\"id\":" << kGlideRtpcId << ",\"curve\":{\"parts\":[{"
                  << "\"start\":{\"x\":0,\"y\":0.25},\"end\":{\"x\":1,\"y\":4},\"fader\":\"Linear\"}]}}},"
-                 << "\"bus\":1,\"priority\":{\"kind\":\"Static\",\"value\":1},\"spatialization\":0,\"attenuation\":0,\"scope\":0,"
+                 << "\"bus\":1,\"priority\":{\"kind\":\"RTPC\",\"value\":1,\"rtpc\":{\"id\":" << kGlideRtpcId << ",\"curve\":{\"parts\":[{"
+                 << "\"start\":{\"x\":0,\"y\":0},\"end\":{\"x\":1,\"y\":1},\"fader\":\"Linear\"}]}}},"
+                 << "\"spatialization\":0,\"attenuation\":0,\"scope\":0,"
                  << "\"fader\":\"Linear\",\"stream\":false,\"loop\":{\"enabled\":true,\"loop_count\":0},"
                  << "\"near_field_gain\":{\"kind\":\"Static\",\"value\":0},\"path\":\"fidelity/loop_sine_48000.wav\"}\n";
             return json.str();

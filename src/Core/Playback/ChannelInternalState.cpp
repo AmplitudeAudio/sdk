@@ -84,6 +84,8 @@ namespace SparkyStudios::Audio::Amplitude
         _userGain = 0.0f;
         _gain = 0.0f;
         _realGain = 0.0f;
+        _distanceGain.reset();
+        _priorityDirty = true;
         _pitch = 1.0f;
         _roomGains.clear();
         _playingSwitchContainerStateId = kAmInvalidObjectId;
@@ -782,32 +784,48 @@ namespace SparkyStudios::Audio::Amplitude
         return success;
     }
 
-    AmReal32 ChannelInternalState::Priority() const
+    const SoundObject* ChannelInternalState::GetPlayingObject() const
+    {
+        if (_switchContainer != nullptr)
+            return static_cast<const SwitchContainer*>(_switchContainer);
+        if (_collection != nullptr)
+            return static_cast<const Collection*>(_collection);
+
+        return static_cast<const Sound*>(_sound);
+    }
+
+    const ChannelPriority& ChannelInternalState::Priority() const
     {
         if (_priorityDirty)
         {
-            if (_switchContainer != nullptr)
-            {
-                _cachedPriority = GetGain() * _switchContainer->GetPriority().GetValue();
-            }
-            else if (_collection != nullptr)
-            {
-                _cachedPriority = GetGain() * _collection->GetPriority().GetValue();
-            }
-            else if (_sound != nullptr)
-            {
-                _cachedPriority = GetGain() * _sound->GetPriority().GetValue();
-            }
-            else
-            {
-                AMPLITUDE_ASSERT(false); // Should never fall in this case...
-                return 0.0f;
-            }
+            const SoundObject* object = GetPlayingObject();
+            AMPLITUDE_ASSERT(object != nullptr); // Should never fall in this case...
+            _cachedPriority = {};
+            if (object != nullptr)
+                _cachedPriority = { object->GetPriority().GetValue(), GetGain() * _distanceGain.value_or(1.0f) };
 
             _priorityDirty = false;
         }
 
         return _cachedPriority;
+    }
+
+    void ChannelInternalState::UpdatePriority(AmReal32 distanceGain)
+    {
+        // Two moving sounds at about the same distance would otherwise take the real channel of each other all the time.
+        constexpr AmReal32 kMinChange = 0.1f;
+
+        if (!_distanceGain ||
+            (distanceGain != *_distanceGain &&
+             (distanceGain <= 0.0f || std::abs(distanceGain - *_distanceGain) >= kMinChange * *_distanceGain)))
+        {
+            _distanceGain = distanceGain;
+            _priorityDirty = true;
+        }
+
+        const SoundObject* object = GetPlayingObject();
+        if (object != nullptr && object->GetPriority().GetValue() != _cachedPriority.priority)
+            _priorityDirty = true;
     }
 
     void ChannelInternalState::UpdateDopplerFactors(AmTime deltaTime)

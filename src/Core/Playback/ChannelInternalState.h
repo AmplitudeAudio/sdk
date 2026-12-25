@@ -19,9 +19,11 @@
 
 #include <array>
 #include <atomic>
+#include <compare>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 
 #include <SparkyStudios/Audio/Amplitude/Core/Common.h>
 
@@ -57,6 +59,15 @@ namespace SparkyStudios::Audio::Amplitude
     /// The listener of an event whose channel was given to another sound before the event could fire.
     typedef std::shared_ptr<ChannelEventListener> OwedChannelEvent;
 
+    /// What decides which sounds keep their channel. The members are compared in this order.
+    struct ChannelPriority
+    {
+        AmReal32 priority = 0.0f; ///< The one of the sound object.
+        AmReal32 audibility = 0.0f; ///< Its gain where its listener is. Only counts between equal priorities.
+
+        auto operator<=>(const ChannelPriority&) const = default;
+    };
+
     // Represents a sample that is playing on a channel.
     class ChannelInternalState
     {
@@ -86,7 +97,7 @@ namespace SparkyStudios::Audio::Amplitude
             , _gain(1.0f)
             , _realGain(1.0f)
             , _pitch(1.0f)
-            , _cachedPriority(0.0f)
+            , _cachedPriority()
             , _priorityDirty(true)
             , _location()
             , _channelStateId(kAmInvalidObjectId)
@@ -322,9 +333,8 @@ namespace SparkyStudios::Audio::Amplitude
          */
         void AnchorVirtualCursor(AmUInt64 position, AmUInt64 clock, AmUInt32 passesLeft = 0);
 
-        // Returns the priority of this channel based on its gain and priority
-        // multiplier on the sound collection definition.
-        [[nodiscard]] AmReal32 Priority() const;
+        // Returns the priority of this channel, from the one of the sound object it plays and from how loud it is.
+        [[nodiscard]] const ChannelPriority& Priority() const;
 
         /**
          * @brief Checks if the priority cache is dirty.
@@ -334,6 +344,13 @@ namespace SparkyStudios::Audio::Amplitude
         {
             return _priorityDirty;
         }
+
+        /**
+         * @brief Updates what the priority depends on, besides the gain of this channel.
+         *
+         * @param[in] distanceGain The gain the played object has at its distance to the listener.
+         */
+        void UpdatePriority(AmReal32 distanceGain);
 
         /**
          * @brief Update this channel data per frames.
@@ -519,6 +536,11 @@ namespace SparkyStudios::Audio::Amplitude
          * @brief Whether this channel plays a switch container which is silent until its switch goes to another state.
          */
         [[nodiscard]] bool WaitsForSwitch() const;
+
+        /**
+         * @brief Gets the object this channel plays: a switch container, a collection or a sound.
+         */
+        [[nodiscard]] const SoundObject* GetPlayingObject() const;
 
         // Whether this channel is currently fading out toward Stopped: Pause()/Resume()/FadeIn() must do nothing
         // while a stop fade owns the channel.
@@ -876,8 +898,9 @@ namespace SparkyStudios::Audio::Amplitude
         AmReal32 _pitch;
 
         // Cached priority value to avoid recalculation
-        mutable AmReal32 _cachedPriority;
+        mutable ChannelPriority _cachedPriority;
         mutable bool _priorityDirty;
+        std::optional<AmReal32> _distanceGain;
 
         // The location of this channel's sound.
         AmVector3 _location;

@@ -38,23 +38,23 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
             ChannelInternalState c1;
             c1.SetSound(soundImpl);
-            c1.SetGain(0.5f); // priority: 0.5 * 1.0 = 0.5
+            c1.SetGain(0.5f); // audibility: 0.5
 
             ChannelInternalState c2;
             c2.SetSound(soundImpl);
-            c2.SetGain(1.0f); // priority: 1.0 * 1.0 = 1.0
+            c2.SetGain(1.0f); // audibility: 1.0
 
             ChannelInternalState c3;
             c3.SetSound(soundImpl);
-            c3.SetGain(0.8f); // priority: 0.8 * 1.0 = 0.8
+            c3.SetGain(0.8f); // audibility: 0.8
 
             ChannelInternalState c4;
             c4.SetSound(soundImpl);
-            c4.SetGain(0.2f); // priority: 0.2 * 1.0 = 0.2
+            c4.SetGain(0.2f); // audibility: 0.2
 
             ChannelInternalState c5;
             c5.SetSound(soundImpl);
-            c5.SetGain(1.2f); // priority: 1.2 * 1.0 = 1.2
+            c5.SetGain(1.2f); // audibility: 1.2
 
             list.push_back(c1);
             list.push_back(c2);
@@ -69,7 +69,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             size_t idx = 0;
             for (const auto& item : list)
             {
-                AM_EXPECT_EQ(item.Priority(), expected[idx]);
+                AM_EXPECT_EQ(item.Priority().audibility, expected[idx]);
                 ++idx;
             }
             AM_EXPECT_EQ(idx, expected.size());

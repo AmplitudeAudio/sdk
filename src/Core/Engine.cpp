@@ -1771,18 +1771,44 @@ namespace SparkyStudios::Audio::Amplitude
             *pitch *= channel->GetDopplerFactor(listener->GetId());
     }
 
+    // The gain a sound object has at the given distance of its listener, for its audibility. The shape of its attenuation is
+    // left out: the audio thread moves it to each sound it evaluates.
+    static AmReal32 CalculateDistanceGain(const SoundObject& object, const ListenerInternalState* listener, const AmVector3& location)
+    {
+        const Attenuation* attenuation = object.GetAttenuation();
+        if (attenuation == nullptr || listener == nullptr || object.GetSpatialization() == eSpatialization_None)
+            return 1.0f;
+
+        const AmReal32 distance = Length(Sub(location, listener->GetLocation()));
+        return distance < attenuation->GetMaxDistance() ? attenuation->GetGainCurve().Get(distance) : 0.0f;
+    }
+
+    // Same for a channel. One with several instances is as important as its closest one.
+    static AmReal32 CalculateDistanceGain(
+        const SoundObject& object, const ListenerInternalState* listener, const ChannelInternalState& channel)
+    {
+        if (!channel.IsInstancingEnabled() || channel.GetInstanceCount() == 0)
+            return CalculateDistanceGain(object, listener, channel.GetLocation());
+
+        AmReal32 gain = 0.0f;
+        for (const auto& instance : channel.GetInstances())
+            gain = AM_MAX(gain, CalculateDistanceGain(object, listener, instance.GetLocation()));
+
+        return gain;
+    }
+
     // Given the priority of a node, and the list of ChannelInternalStates sorted descending
     // by priority, find the location in the list where the node should be inserted before.
     // Incumbents with equal priority are preserved ahead of the new node. If the node
     // is highest priority, this returns begin(). If it is lower than or equal to the lowest
     // active sound, this returns end().
-    PriorityList::iterator FindInsertionPoint(PriorityList* list, const AmReal32 priority)
+    PriorityList::iterator FindInsertionPoint(PriorityList* list, const ChannelPriority& priority)
     {
         PriorityList::reverse_iterator it;
 
         for (it = list->rbegin(); it != list->rend(); ++it)
         {
-            if (const AmReal32 p = it->Priority(); p >= priority)
+            if (it->Priority() >= priority)
                 break;
         }
 
@@ -2831,45 +2857,26 @@ namespace SparkyStudios::Audio::Amplitude
         AmReal32 gain;
         AmReal32 pitch;
 
-        bool isEntityScope = false;
-
         // Find the best listener for this channel.
         ListenerInternalState* listener =
             FindBestListener(state->listener_list, channel->GetLocation(), state->listener_fetch_mode, &state->listenerCache);
 
-        if (const SwitchContainer* switchContainer = channel->GetSwitchContainer(); switchContainer != nullptr)
-        {
-            CalculateGainAndPitch(
-                &gain, &pitch, listener, channel, switchContainer->GetGain().GetValue(), switchContainer->GetPitch().GetValue(),
-                switchContainer->GetBus().GetState(), switchContainer->GetSpatialization(), channel->GetUserGain());
+        const SoundObject* object = channel->GetPlayingObject();
+        AMPLITUDE_ASSERT(object != nullptr);
+        if (object == nullptr)
+            return;
 
-            isEntityScope = switchContainer->GetScope() == eScope_Entity;
-        }
-        else if (const Collection* collection = channel->GetCollection(); collection != nullptr)
-        {
-            CalculateGainAndPitch(
-                &gain, &pitch, listener, channel, collection->GetGain().GetValue(), collection->GetPitch().GetValue(),
-                collection->GetBus().GetState(), collection->GetSpatialization(), channel->GetUserGain());
+        CalculateGainAndPitch(
+            &gain, &pitch, listener, channel, object->GetGain().GetValue(), object->GetPitch().GetValue(), object->GetBus().GetState(),
+            object->GetSpatialization(), channel->GetUserGain());
 
-            isEntityScope = collection->GetScope() == eScope_Entity;
-        }
-        else if (const Sound* sound = channel->GetSound(); sound != nullptr)
-        {
-            CalculateGainAndPitch(
-                &gain, &pitch, listener, channel, sound->GetGain().GetValue(), sound->GetPitch().GetValue(), sound->GetBus().GetState(),
-                sound->GetSpatialization(), channel->GetUserGain());
-
-            isEntityScope = sound->GetScope() == eScope_Entity;
-        }
-        else
-        {
-            AMPLITUDE_ASSERT(false);
-        }
+        const bool isEntityScope = object->GetScope() == eScope_Entity;
 
         if (isEntityScope)
             UpdateChannelRoom(channel, state);
 
         channel->SetGain(gain);
+        channel->UpdatePriority(CalculateDistanceGain(*object, listener, *channel));
         channel->SetPitch(pitch);
         channel->SetListener(Listener(listener));
     }
@@ -3341,7 +3348,10 @@ namespace SparkyStudios::Audio::Amplitude
         CalculateGainAndPitch(
             &gain, &pitch, listener, nullptr, handle->GetGain().GetValue(), handle->GetPitch().GetValue(), handle->GetBus().GetState(),
             handle->GetSpatialization(), userGain);
-        const AmReal32 priority = gain * handle->GetPriority().GetValue();
+        const AmReal32 distanceGain = CalculateDistanceGain(*handle, listener, isEntityScope ? entity.GetLocation() : location);
+        const ChannelPriority priority{ handle->GetPriority().GetValue(), gain * distanceGain };
+        // Reading the priorities clears the flags UpdateChannels() looks for.
+        _state->channelPriorityDirty = true;
         const auto insertionPoint = FindInsertionPoint(&_state->playing_channel_list, priority);
 
         // Decide which ChannelInternalState object to use.
@@ -3369,6 +3379,7 @@ namespace SparkyStudios::Audio::Amplitude
             UpdateChannelRoom(newChannel, _state);
 
         newChannel->SetGain(gain);
+        newChannel->UpdatePriority(distanceGain);
         newChannel->SetPitch(pitch);
         newChannel->SetLocation(location);
         newChannel->SetListener(Listener(listener));
@@ -3412,7 +3423,10 @@ namespace SparkyStudios::Audio::Amplitude
         CalculateGainAndPitch(
             &gain, &pitch, listener, nullptr, handle->GetGain().GetValue(), handle->GetPitch().GetValue(), handle->GetBus().GetState(),
             handle->GetSpatialization(), userGain);
-        const AmReal32 priority = gain * handle->GetPriority().GetValue();
+        const AmReal32 distanceGain = CalculateDistanceGain(*handle, listener, isEntityScope ? entity.GetLocation() : location);
+        const ChannelPriority priority{ handle->GetPriority().GetValue(), gain * distanceGain };
+        // Reading the priorities clears the flags UpdateChannels() looks for.
+        _state->channelPriorityDirty = true;
         const auto insertionPoint = FindInsertionPoint(&_state->playing_channel_list, priority);
 
         // Decide which ChannelInternalState object to use.
@@ -3440,6 +3454,7 @@ namespace SparkyStudios::Audio::Amplitude
             UpdateChannelRoom(newChannel, _state);
 
         newChannel->SetGain(gain);
+        newChannel->UpdatePriority(distanceGain);
         newChannel->SetPitch(pitch);
         newChannel->SetLocation(location);
         newChannel->SetListener(Listener(listener));
@@ -3482,7 +3497,10 @@ namespace SparkyStudios::Audio::Amplitude
         CalculateGainAndPitch(
             &gain, &pitch, listener, nullptr, handle->GetGain().GetValue(), handle->GetPitch().GetValue(), handle->GetBus().GetState(),
             handle->GetSpatialization(), userGain);
-        const AmReal32 priority = gain * handle->GetPriority().GetValue();
+        const AmReal32 distanceGain = CalculateDistanceGain(*handle, listener, isEntityScope ? entity.GetLocation() : location);
+        const ChannelPriority priority{ handle->GetPriority().GetValue(), gain * distanceGain };
+        // Reading the priorities clears the flags UpdateChannels() looks for.
+        _state->channelPriorityDirty = true;
         const auto insertionPoint = FindInsertionPoint(&_state->playing_channel_list, priority);
 
         // Decide which ChannelInternalState object to use.
@@ -3510,6 +3528,7 @@ namespace SparkyStudios::Audio::Amplitude
             UpdateChannelRoom(newChannel, _state);
 
         newChannel->SetGain(gain);
+        newChannel->UpdatePriority(distanceGain);
         newChannel->SetPitch(pitch);
         newChannel->SetLocation(location);
         newChannel->SetListener(Listener(listener));
