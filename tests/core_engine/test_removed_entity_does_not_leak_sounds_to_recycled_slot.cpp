@@ -28,14 +28,14 @@ namespace SparkyStudios::Audio::Amplitude::Tests
     public:
         void Run() override
         {
-            // Entity scoped: this collection only attaches to the channel when played with an entity.
-            CollectionHandle footsteps = amEngine->GetCollectionHandle("grass_footsteps");
-            AM_EXPECT_NOT(footsteps == nullptr);
+            // Entity scoped: this sound only attaches to the channel when played with an entity.
+            SoundHandle sound = amEngine->GetSoundHandle("test_sound_09");
+            AM_EXPECT_NOT(sound == nullptr);
 
             Entity e1 = amEngine->AddEntity(1);
             AM_EXPECT(e1.Valid());
 
-            Channel channel = amEngine->Play(footsteps, e1);
+            Channel channel = amEngine->Play(sound, e1);
             AdvanceFrames(2);
             AM_EXPECT(channel.Valid());
 

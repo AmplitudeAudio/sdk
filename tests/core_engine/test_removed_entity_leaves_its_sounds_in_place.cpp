@@ -31,7 +31,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             const Entity entity = amEngine->AddEntity(1);
             entity.SetLocation({ 3.0f, 4.0f, 5.0f });
 
-            const Channel channel = amEngine->Play(amEngine->GetCollectionHandle("grass_footsteps"), entity);
+            const Channel channel = amEngine->Play(amEngine->GetSoundHandle("test_sound_09"), entity);
             channel.Pause();
             AdvanceFrames(2);
             AM_EXPECT(channel.Valid());

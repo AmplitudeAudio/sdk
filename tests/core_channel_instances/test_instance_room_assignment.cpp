@@ -52,7 +52,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(entity.Valid());
             entity.SetLocation({ 500.0f, 0.0f, 0.0f });
 
-            Channel channel = amEngine->Play(amEngine->GetCollectionHandle("grass_footsteps"), entity);
+            Channel channel = amEngine->Play(amEngine->GetSoundHandle("test_sound_09"), entity);
             AdvanceFrames(2);
             AM_EXPECT(channel.Valid());
             AM_EXPECT_NOT(channel.GetRoom().Valid());
@@ -113,7 +113,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(entity.Valid());
             entity.SetLocation({ 0.0f, 0.0f, 0.0f });
 
-            Channel channel = amEngine->Play(amEngine->GetCollectionHandle("grass_footsteps"), entity);
+            Channel channel = amEngine->Play(amEngine->GetSoundHandle("test_sound_09"), entity);
             AdvanceFrames(2);
             AM_EXPECT(channel.Valid());
 
@@ -163,7 +163,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(entity.Valid());
             entity.SetLocation({ 1000.0f, 0.0f, 0.0f });
 
-            Channel channel = amEngine->Play(amEngine->GetCollectionHandle("grass_footsteps"), entity);
+            Channel channel = amEngine->Play(amEngine->GetSoundHandle("test_sound_09"), entity);
             AdvanceFrames(2);
             AM_EXPECT(channel.Valid());
 
@@ -219,7 +219,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(entity.Valid());
             entity.SetRoom(entityRoom);
 
-            Channel channel = amEngine->Play(amEngine->GetCollectionHandle("grass_footsteps"), entity);
+            Channel channel = amEngine->Play(amEngine->GetSoundHandle("test_sound_09"), entity);
             AdvanceFrames(2);
             AM_EXPECT(channel.Valid());
 

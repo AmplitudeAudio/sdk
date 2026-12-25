@@ -53,7 +53,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             // The entity is inside a room, but the game is in charge: no room is assigned on its own.
             AM_EXPECT_NOT(entity.GetRoom().Valid());
 
-            Channel channel = amEngine->Play(amEngine->GetCollectionHandle("grass_footsteps"), entity);
+            Channel channel = amEngine->Play(amEngine->GetSoundHandle("test_sound_09"), entity);
             AdvanceFrames(2);
             AM_EXPECT(channel.Valid());
             AM_EXPECT_NOT(channel.GetRoom().Valid());
@@ -61,7 +61,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             // The room of the entity is the one its sounds are routed through, wherever the entity is.
             entity.SetRoom(otherRoom);
 
-            Channel otherChannel = amEngine->Play(amEngine->GetCollectionHandle("grass_footsteps"), entity);
+            Channel otherChannel = amEngine->Play(amEngine->GetSoundHandle("test_sound_09"), entity);
             AdvanceFrames(2);
             AM_EXPECT(otherChannel.Valid());
             AM_EXPECT(otherChannel.GetRoom().Valid());
@@ -115,7 +115,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             otherRoom.SetLocation({ 1000.0f, 0.0f, 0.0f });
             entity.SetRoom(otherRoom);
 
-            Channel channel = amEngine->Play(amEngine->GetCollectionHandle("grass_footsteps"), entity);
+            Channel channel = amEngine->Play(amEngine->GetSoundHandle("test_sound_09"), entity);
             AdvanceFrames(2);
             AM_EXPECT(channel.Valid());
 

@@ -37,7 +37,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(entity.Valid());
             entity.SetLocation({ 0.0f, 0.0f, 0.0f });
 
-            Channel channel = amEngine->Play(amEngine->GetCollectionHandle("grass_footsteps"), entity);
+            Channel channel = amEngine->Play(amEngine->GetSoundHandle("test_sound_09"), entity);
             AdvanceFrames(2);
             AM_EXPECT(channel.Valid());
 
@@ -80,7 +80,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             // the second one [15, 25].
             entity.SetLocation({ 10.0f, 0.0f, 0.0f });
 
-            Channel channel = amEngine->Play(amEngine->GetCollectionHandle("grass_footsteps"), entity);
+            Channel channel = amEngine->Play(amEngine->GetSoundHandle("test_sound_09"), entity);
             AdvanceFrames(2);
             AM_EXPECT(channel.Valid());
 

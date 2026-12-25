@@ -49,7 +49,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         void Run() override
         {
             // Entity scoped: the channel only follows the entity when the played object has the entity scope.
-            CollectionHandle footsteps = amEngine->GetCollectionHandle("grass_footsteps");
+            SoundHandle sound = amEngine->GetSoundHandle("test_sound_09");
 
             Entity entity = amEngine->AddEntity(4242);
             AM_EXPECT(entity.Valid());
@@ -57,7 +57,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             const Orientation entityOrientation(0.8f, 0.0f, 0.0f);
             entity.SetOrientation(entityOrientation);
 
-            Channel channel = amEngine->Play(footsteps, entity);
+            Channel channel = amEngine->Play(sound, entity);
             AdvanceFrames(2);
             AM_EXPECT(channel.Valid());
             AM_EXPECT(channel.GetState()->GetEntity().Valid());
