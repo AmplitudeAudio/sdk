@@ -177,7 +177,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT_NOT(Verify<CollectionDefinition>(CollectionDefinitionIdentifier(), collection(static_cast<CollectionEntry>(42))));
 
             // Switch containers.
-            const auto switchContainer = [](const char* fader, bool hasStates)
+            const auto switchContainer = [](const char* fader)
             {
                 return [=](Builder& b, Header header)
                 {
@@ -188,8 +188,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                     SwitchContainerEntryBuilder entry(b);
                     entry.add_fade_in(fade);
                     entry.add_fade_out(fade);
-                    if (hasStates)
-                        entry.add_switch_states(states);
+                    entry.add_switch_states(states);
                     const auto entries = b.CreateVector(std::vector{ entry.Finish() });
 
                     SwitchContainerDefinitionBuilder definition(b);
@@ -201,9 +200,18 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                     return definition.Finish();
                 };
             };
-            AM_EXPECT(Verify<SwitchContainerDefinition>(SwitchContainerDefinitionIdentifier(), switchContainer("Linear", true)));
-            AM_EXPECT_NOT(Verify<SwitchContainerDefinition>(SwitchContainerDefinitionIdentifier(), switchContainer("no such fader", true)));
-            AM_EXPECT_NOT(Verify<SwitchContainerDefinition>(SwitchContainerDefinitionIdentifier(), switchContainer("Linear", false)));
+            AM_EXPECT(Verify<SwitchContainerDefinition>(SwitchContainerDefinitionIdentifier(), switchContainer("Linear")));
+            AM_EXPECT_NOT(Verify<SwitchContainerDefinition>(SwitchContainerDefinitionIdentifier(), switchContainer("no such fader")));
+
+            // The builder asserts on a missing required field in debug builds, so the states are removed from a valid asset.
+            Builder container;
+            const Header header = CreateDataHeader(container, static_cast<DataFormatVersion>(AM_DATA_FORMAT_VERSION));
+            container.Finish(switchContainer("Linear")(container, header), SwitchContainerDefinitionIdentifier());
+            const auto* entry = GetSwitchContainerDefinition(container.GetBufferPointer())->entries()->Get(0);
+            const auto* vtable = reinterpret_cast<const flatbuffers::Table*>(entry)->GetVTable();
+            flatbuffers::WriteScalar<flatbuffers::voffset_t>(
+                const_cast<AmUInt8*>(vtable) + SwitchContainerEntry::VT_SWITCH_STATES, 0);
+            AM_EXPECT_NOT(VerifyDefinition<SwitchContainerDefinition>(container.GetBufferPointer(), container.GetSize()));
 
             // Events.
             const auto event = [](EventActionRunningMode mode, std::vector<EventActionType> types, bool hasTargets)
