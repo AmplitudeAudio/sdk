@@ -152,6 +152,7 @@ namespace SparkyStudios::Audio::Amplitude
             break;
         case ma_device_notification_type_interruption_ended:
             amLogDebug("Device interruption ended");
+            driver->RestartAfterInterruption();
             break;
         case ma_device_notification_type_unlocked:
             amLogDebug("Device unlocked");
@@ -175,6 +176,7 @@ namespace SparkyStudios::Audio::Amplitude
     MiniAudioDriver::MiniAudioDriver()
         : Driver("miniaudio")
         , _initialized(false)
+        , _canRestart(false)
         , _mixer(nullptr)
         , _device()
         , _logCallback()
@@ -307,7 +309,20 @@ namespace SparkyStudios::Audio::Amplitude
             return false;
         }
 
+        const std::lock_guard lock(_restartMutex);
+        _canRestart = true;
+
         return true;
+    }
+
+    void MiniAudioDriver::RestartAfterInterruption()
+    {
+        const std::lock_guard lock(_restartMutex);
+        if (!_canRestart)
+            return;
+
+        if (const ma_result result = ma_device_resume_after_interruption(&_device); result != MA_SUCCESS)
+            amLogError("Unable to restart the audio device after an interruption: %s.", ma_result_description(result));
     }
 
     bool MiniAudioDriver::Close()
@@ -316,6 +331,11 @@ namespace SparkyStudios::Audio::Amplitude
         {
             amLogCritical("Cannot close an uninitialized audio device.");
             return false;
+        }
+
+        {
+            const std::lock_guard lock(_restartMutex);
+            _canRestart = false;
         }
 
         // The device is released even so: it must not call the mixer once the engine destroys it.

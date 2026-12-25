@@ -48,11 +48,29 @@ namespace SparkyStudios::Audio::Amplitude
             return _mixer;
         }
 
+        /**
+         * @brief Gets the device, which is only valid while the driver is open.
+         */
+        [[nodiscard]] AM_INLINE ma_device* GetDevice()
+        {
+            return &_device;
+        }
+
     protected:
         friend void miniaudio_device_notification(const ma_device_notification* pNotification);
 
     private:
+        /**
+         * @brief Starts the device again after an interruption, unless the driver is closing.
+         */
+        void RestartAfterInterruption();
+
         bool _initialized;
+
+        // The system tells about the end of an interruption from any thread, even while the driver releases the device.
+        std::mutex _restartMutex;
+        bool _canRestart;
+
         Amplimix* _mixer;
         ma_device _device;
 
