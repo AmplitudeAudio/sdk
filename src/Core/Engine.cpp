@@ -2748,6 +2748,19 @@ namespace SparkyStudios::Audio::Amplitude
                     // Resumed all channels that were not explicitly paused.
                     state.GetRealChannel().Resume();
                 }
+        // The game may have moved its objects in the meantime, which would all count as the movement of a single frame.
+        if (!pause)
+        {
+            for (auto&& entity : _state->entity_list)
+                entity.RestartMotion();
+
+            for (auto&& listener : _state->listener_list)
+                listener.RestartMotion();
+
+            for (auto&& channel : _state->playing_channel_list)
+                channel.RestartMotion();
+        }
+
             }
         }
     }
@@ -2810,7 +2823,7 @@ namespace SparkyStudios::Audio::Amplitude
         if (const SwitchContainer* switchContainer = channel->GetSwitchContainer(); switchContainer != nullptr)
         {
             CalculateGainAndPitch(
-                &gain, &pitch, listener, nullptr, switchContainer->GetGain().GetValue(), switchContainer->GetPitch().GetValue(),
+                &gain, &pitch, listener, channel, switchContainer->GetGain().GetValue(), switchContainer->GetPitch().GetValue(),
                 switchContainer->GetBus().GetState(), switchContainer->GetSpatialization(), channel->GetUserGain());
 
             isEntityScope = switchContainer->GetScope() == eScope_Entity;
@@ -2818,7 +2831,7 @@ namespace SparkyStudios::Audio::Amplitude
         else if (const Collection* collection = channel->GetCollection(); collection != nullptr)
         {
             CalculateGainAndPitch(
-                &gain, &pitch, listener, nullptr, collection->GetGain().GetValue(), collection->GetPitch().GetValue(),
+                &gain, &pitch, listener, channel, collection->GetGain().GetValue(), collection->GetPitch().GetValue(),
                 collection->GetBus().GetState(), collection->GetSpatialization(), channel->GetUserGain());
 
             isEntityScope = collection->GetScope() == eScope_Entity;
@@ -2826,7 +2839,7 @@ namespace SparkyStudios::Audio::Amplitude
         else if (const Sound* sound = channel->GetSound(); sound != nullptr)
         {
             CalculateGainAndPitch(
-                &gain, &pitch, listener, nullptr, sound->GetGain().GetValue(), sound->GetPitch().GetValue(), sound->GetBus().GetState(),
+                &gain, &pitch, listener, channel, sound->GetGain().GetValue(), sound->GetPitch().GetValue(), sound->GetBus().GetState(),
                 sound->GetSpatialization(), channel->GetUserGain());
 
             isEntityScope = sound->GetScope() == eScope_Entity;
@@ -2944,20 +2957,20 @@ namespace SparkyStudios::Audio::Amplitude
             rtpc->Update(delta);
 
         for (const auto& effect : _state->effect_map | std::views::values)
-            effect->Update();
+            effect->Update(delta);
 
         for (auto&& state : _state->listener_list)
-            state.Update();
+            state.Update(delta);
 
         for (auto&& state : _state->environment_list)
-            state.Update();
+            state.Update(delta);
 
         for (auto&& state : _state->room_list)
-            state.Update();
+            state.Update(delta);
 
         for (auto&& state : _state->entity_list)
         {
-            state.Update();
+            state.Update(delta);
 
             if (!_state->track_environments)
             {
@@ -3298,7 +3311,7 @@ namespace SparkyStudios::Audio::Amplitude
         if (entity.Valid())
         {
             // Process the first entity update
-            entity.GetState()->Update();
+            entity.GetState()->Update(0.0);
         }
 
         // Find the best listener for this channel.
@@ -3369,7 +3382,7 @@ namespace SparkyStudios::Audio::Amplitude
         if (entity.Valid())
         {
             // Process the first entity update
-            entity.GetState()->Update();
+            entity.GetState()->Update(0.0);
         }
 
         // Find the best listener for this channel.
@@ -3439,7 +3452,7 @@ namespace SparkyStudios::Audio::Amplitude
         if (entity.Valid())
         {
             // Process the first entity update
-            entity.GetState()->Update();
+            entity.GetState()->Update(0.0);
         }
 
         // Find the best listener for this channel.

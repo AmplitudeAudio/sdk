@@ -96,7 +96,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             entity.SetDirectivity(1.0f, 1.0f);
             entity.SetEnvironmentFactor(1, 1.0f);
             entity.SetRoom(Room());
-            entity.Update();
+            entity.Update(0.0);
             AM_EXPECT(IsZero(entity.GetLocation()));
             AM_EXPECT(IsZero(entity.GetVelocity()));
             AM_EXPECT(IsZero(entity.GetDirection()));
@@ -113,7 +113,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             listener.SetLocation({ 4.0f, 5.0f, 6.0f });
             listener.SetOrientation(Orientation::Zero());
             listener.SetDirectivity(1.0f, 1.0f);
-            listener.Update();
+            listener.Update(0.0);
             AM_EXPECT_EQ(kAmInvalidObjectId, listener.GetId());
             AM_EXPECT(IsZero(listener.GetLocation()));
             AM_EXPECT(IsZero(listener.GetVelocity()));
@@ -127,8 +127,10 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             environment.SetLocation({ 4.0f, 5.0f, 6.0f });
             environment.SetOrientation(Orientation::Zero());
             environment.SetEffect("no such effect");
+            environment.SetEffect(static_cast<AmEffectID>(1));
+            environment.SetEffect(static_cast<const Effect*>(nullptr));
             environment.SetZone(nullptr);
-            environment.Update();
+            environment.Update(0.0);
             AM_EXPECT(IsZero(environment.GetLocation()));
             AM_EXPECT_EQ(0.0f, environment.GetFactor(kVector3Zero));
             AM_EXPECT_EQ(0.0f, environment.GetFactor(Entity()));
@@ -142,9 +144,13 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             room.SetLocation({ 4.0f, 5.0f, 6.0f });
             room.SetOrientation(Orientation::Zero());
             room.SetDimensions({ 1.0f, 1.0f, 1.0f });
+            room.SetShape(BoxShape(1.0f, 1.0f, 1.0f));
             room.SetAllWallMaterials(RoomWallMaterial());
+            room.SetWallMaterial(eRoomWall_Left, RoomWallMaterial());
+            room.SetWallMaterials(
+                RoomWallMaterial(), RoomWallMaterial(), RoomWallMaterial(), RoomWallMaterial(), RoomWallMaterial(), RoomWallMaterial());
             room.SetGain(1.0f);
-            room.Update();
+            room.Update(0.0);
             AM_EXPECT(IsZero(room.GetLocation()));
             AM_EXPECT(IsZero(room.GetDimensions()));
             AM_EXPECT_EQ(0.0f, room.GetGain());

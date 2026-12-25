@@ -42,7 +42,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             roomState.SetDimensions({ 12.0f, 6.0f, 8.0f });
             fplutil::intrusive_list roomList(&RoomInternalState::node);
             roomList.push_back(roomState);
-            roomState.Update();
+            roomState.Update(0.0);
             Room room(&roomState);
 
             GetMockLayer().SetRoom(room);
@@ -92,7 +92,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             roomState.SetDimensions({ 12.0f, 6.0f, 8.0f });
             fplutil::intrusive_list roomList(&RoomInternalState::node);
             roomList.push_back(roomState);
-            roomState.Update();
+            roomState.Update(0.0);
             Room room(&roomState);
 
             GetMockLayer().SetRoom(room);

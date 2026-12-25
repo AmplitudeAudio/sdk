@@ -51,7 +51,7 @@ namespace SparkyStudios::Audio::Amplitude
         return effect;
     }
 
-    void EffectImpl::Update()
+    void EffectImpl::Update([[maybe_unused]] AmTime deltaTime)
     {
         for (const auto& weakInstance : _instances)
             if (const auto instance = weakInstance.lock(); instance != nullptr)

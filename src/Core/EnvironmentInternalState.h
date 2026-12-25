@@ -176,8 +176,10 @@ namespace SparkyStudios::Audio::Amplitude
          *
          * This method is called automatically by the Engine on
          * each frame update.
+         *
+         * @param[in] deltaTime The time elapsed since the last frame, in milliseconds.
          */
-        void Update();
+        void Update(AmTime deltaTime);
 
         /**
          * @brief Gets the version number of this Environment.

@@ -107,12 +107,12 @@ namespace SparkyStudios::Audio::Amplitude
         return Valid() ? _state->GetUp() : kVector3Zero;
     }
 
-    void Listener::Update() const
+    void Listener::Update(AmTime deltaTime) const
     {
         if (!Valid())
             return;
 
-        _state->Update();
+        _state->Update(deltaTime);
     }
 
     ListenerInternalState* Listener::GetState() const

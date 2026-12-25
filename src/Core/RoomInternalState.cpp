@@ -58,7 +58,7 @@ namespace SparkyStudios::Audio::Amplitude
         std::copy_n(std::begin(coefficients), 9, m_absorptionCoefficients);
     }
 
-    void RoomInternalState::Update()
+    void RoomInternalState::Update([[maybe_unused]] AmTime deltaTime)
     {
         if (!_needUpdate)
             return;

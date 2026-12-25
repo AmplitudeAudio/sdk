@@ -38,6 +38,9 @@ namespace SparkyStudios::Audio::Amplitude
 {
     static std::atomic<AmUInt64> gChannelInstanceGeneration{ 1 };
 
+    /// The time constant of the Doppler factors, in milliseconds.
+    static constexpr AmTime kDopplerSmoothingTime = 100.0;
+
     // Removes this channel state from all lists.
     void ChannelInternalState::Remove()
     {
@@ -57,6 +60,7 @@ namespace SparkyStudios::Audio::Amplitude
         _realChannel._playSpeed = 1.0f;
         _virtualCursor.Clear();
 
+        _motion = {};
         _dopplerFactors.clear();
         _channelState = eChannelPlaybackState_Stopped;
         _switchContainer = nullptr;
@@ -801,10 +805,46 @@ namespace SparkyStudios::Audio::Amplitude
         return _cachedPriority;
     }
 
-    void ChannelInternalState::AdvanceFrame([[maybe_unused]] AmTime deltaTime)
+    void ChannelInternalState::UpdateDopplerFactors(AmTime deltaTime)
+    {
+        // The instances of a channel are at locations of their own, but all of them play at the pitch of the channel.
+        if (_instancingEnabled)
+        {
+            _dopplerFactors.clear();
+            return;
+        }
+
+        const AmReal32 soundSpeed = _engine->GetSoundSpeed();
+        const AmVector3 velocity = _entity.Valid() ? _entity.GetVelocity() : _motion.GetVelocity();
+
+        // Games often move their objects at another rate than the engine frames, which makes the velocities uneven.
+        const auto smoothing = static_cast<AmReal32>(1.0 - std::exp(-deltaTime / kDopplerSmoothingTime));
+
+        for (auto&& listener : _engine->GetState()->listener_list)
+        {
+            if (listener.GetId() == kAmInvalidObjectId)
+                continue;
+
+            // Faster than sound: the game most likely placed one of them somewhere else, which should not be heard as a movement.
+            const bool teleported = Length(velocity) > soundSpeed || Length(listener.GetVelocity()) > soundSpeed;
+
+            AmReal32 target = 1.0f;
+            if (!teleported)
+                target = ComputeDopplerFactor(
+                    Sub(GetLocation(), listener.GetLocation()), velocity, listener.GetVelocity(), soundSpeed, _engine->GetDopplerFactor());
+
+            if (const auto [it, inserted] = _dopplerFactors.try_emplace(listener.GetId(), target); !inserted)
+                it->second += (target - it->second) * smoothing;
+        }
+    }
+
+    void ChannelInternalState::AdvanceFrame(AmTime deltaTime)
     {
         // Before the paused/stopped early out: property changes made while paused still have to reach the mixer.
         FlushInstanceSnapshot();
+
+        if (!_entity.Valid())
+            _motion.Update(_location, deltaTime);
 
         // StartExpected() settles the command of a channel about to start.
         if (_hasScheduledCommand && _engine->GetAudioClock() >= _scheduledCommandFrame && (!_startExpected || Paused()))
@@ -821,19 +861,7 @@ namespace SparkyStudios::Audio::Amplitude
 
         const AmTime currentTime = _engine->GetTotalTime();
 
-        // Update Doppler factors
-        if (_entity.Valid())
-        {
-            for (auto&& listener : _engine->GetState()->listener_list)
-            {
-                if (listener.GetId() == kAmInvalidObjectId)
-                    continue;
-
-                _dopplerFactors[listener.GetId()] = ComputeDopplerFactor(
-                    Sub(_entity.GetLocation(), listener.GetLocation()), _entity.GetVelocity(), listener.GetVelocity(),
-                    _engine->GetSoundSpeed(), _engine->GetDopplerFactor());
-            }
-        }
+        UpdateDopplerFactors(deltaTime);
 
         // Update Room gains
         if (_room.Valid())

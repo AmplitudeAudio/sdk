@@ -137,7 +137,7 @@ namespace SparkyStudios::Audio::Amplitude
     {
         _zone = zone;
         IncrementVersion();
-        Update();
+        Update(0.0);
     }
 
     std::shared_ptr<Zone> EnvironmentInternalState::GetZone()
@@ -145,6 +145,6 @@ namespace SparkyStudios::Audio::Amplitude
         return _zone;
     }
 
-    void EnvironmentInternalState::Update()
+    void EnvironmentInternalState::Update([[maybe_unused]] AmTime deltaTime)
     {}
 } // namespace SparkyStudios::Audio::Amplitude

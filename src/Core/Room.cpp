@@ -187,12 +187,12 @@ namespace SparkyStudios::Audio::Amplitude
         return Valid() ? _state->GetSurfaceArea(wall) : 0.0f;
     }
 
-    void Room::Update() const
+    void Room::Update(AmTime deltaTime) const
     {
         if (!Valid())
             return;
 
-        _state->Update();
+        _state->Update(deltaTime);
     }
 
     RoomInternalState* Room::GetState() const

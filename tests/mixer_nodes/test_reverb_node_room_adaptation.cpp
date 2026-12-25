@@ -54,7 +54,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
             fplutil::intrusive_list roomList(&RoomInternalState::node);
             roomList.push_back(roomState);
-            roomState.Update();
+            roomState.Update(0.0);
 
             Room room(&roomState);
             AM_EXPECT(room.Valid());

@@ -80,13 +80,13 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
             fplutil::intrusive_list roomList(&RoomInternalState::node);
             roomList.push_back(roomState);
-            roomState.Update();
+            roomState.Update(0.0);
             Room room(&roomState);
 
             ListenerInternalState listenerState;
             listenerState.SetLocation(listenerLocation);
             listenerState.SetOrientation(Orientation::Zero());
-            listenerState.Update();
+            listenerState.Update(0.0);
             Listener listener = InitTestListener(&listenerState);
 
             SpatialMockLayer mockLayer;

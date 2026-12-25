@@ -31,6 +31,7 @@
 #include <SparkyStudios/Audio/Amplitude/Core/Playback/ChannelEventListener.h>
 #include <SparkyStudios/Audio/Amplitude/Core/Playback/ChannelInstance.h>
 
+#include <Core/MotionTracker.h>
 #include <Core/Playback/ChannelInstanceInternalState.h>
 #include <SparkyStudios/Audio/Amplitude/Sound/Collection.h>
 #include <SparkyStudios/Audio/Amplitude/Sound/Sound.h>
@@ -208,6 +209,7 @@ namespace SparkyStudios::Audio::Amplitude
 
             // World scoped channel
             _location = location;
+            _motion.Place();
         }
 
         [[nodiscard]] AM_INLINE const AmVector3& GetLocation() const
@@ -339,6 +341,21 @@ namespace SparkyStudios::Audio::Amplitude
          * @param deltaTime The time elapsed since the last frame.
          */
         void AdvanceFrame(AmTime deltaTime);
+
+        /**
+         * @brief Follows how much each listener hears the pitch of this channel change because of their movements.
+         *
+         * @param deltaTime The time elapsed since the last frame.
+         */
+        void UpdateDopplerFactors(AmTime deltaTime);
+
+        /**
+         * @brief Measures the velocity from the next location on, and not from the last one.
+         */
+        AM_INLINE void RestartMotion()
+        {
+            _motion.Restart();
+        }
 
         // Returns the real channel.
         AM_INLINE RealChannel& GetRealChannel()
@@ -763,7 +780,8 @@ namespace SparkyStudios::Audio::Amplitude
         // Resolves the engine instance cached by new channel states.
         static EngineImpl* ResolveEngine();
 
-        // The engine this channel belongs to. Valid until the engine instance is destroyed, which callers must only do after deinitializing it.
+        // The engine this channel belongs to. Valid until the engine instance is destroyed, which callers must only do after
+        // deinitializing it.
         EngineImpl* _engine;
 
         // The real channel feeding the mixer with audio data.
@@ -860,6 +878,9 @@ namespace SparkyStudios::Audio::Amplitude
         AmVector3 _location;
 
         AmUInt64 _channelStateId;
+
+        // Of a world scoped channel: an entity measures its own velocity.
+        MotionTracker _motion;
 
         std::unordered_map<AmListenerID, AmReal32> _dopplerFactors;
         std::unordered_map<AmRoomID, AmReal32> _roomGains;

@@ -42,7 +42,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             ListenerInternalState listenerState;
             listenerState.SetLocation({ 0.0f, 0.0f, 0.0f });
             listenerState.SetOrientation(Orientation::Zero());
-            listenerState.Update();
+            listenerState.Update(0.0);
 
             MockSound sound(1.0f);
             MockAttenuation attenuation(100.0);

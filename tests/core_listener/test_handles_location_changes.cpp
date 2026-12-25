@@ -43,10 +43,16 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT_EQ(state.GetLocation(), location);
             AM_EXPECT_EQ(wrapper.GetLocation(), location);
 
-            state.Update();
+            state.Update(20.0);
 
             AM_EXPECT_EQ(state.GetLocation(), location);
             AM_EXPECT_EQ(wrapper.GetLocation(), location);
+            AM_EXPECT_EQ(wrapper.GetVelocity(), kVector3Zero);
+
+            // One unit in 20 ms.
+            wrapper.SetLocation({ 11, 20, 30 });
+            wrapper.Update(20.0);
+            AM_EXPECT(Length(Sub(wrapper.GetVelocity(), { 50.0f, 0.0f, 0.0f })) < 1e-3f);
         }
     };
 

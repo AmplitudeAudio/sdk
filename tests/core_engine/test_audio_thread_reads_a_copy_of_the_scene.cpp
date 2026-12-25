@@ -105,11 +105,18 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
             // The game thread only posts the value: the filter belongs to the audio thread.
             amEngine->SetRtpcValue(rtpc, rtpc->GetMaxValue());
-            effect.Update();
+            effect.Update(0.0);
             AM_EXPECT(std::abs(instance->GetFilter()->GetParameter(0)) < 1e-3f);
 
             instance->ApplyParameters();
             AM_EXPECT(std::abs(instance->GetFilter()->GetParameter(0) - 1.0f) < 1e-3f);
+
+            // A sound that ended leaves nothing behind for the next ones.
+            effect.CreateInstance().reset();
+            const auto next = effect.CreateInstance();
+            effect.Update(0.0);
+            AM_EXPECT(next != instance);
+            AM_EXPECT(std::abs(next->GetFilter()->GetParameter(0) - 1.0f) < 1e-3f);
         }
     };
 

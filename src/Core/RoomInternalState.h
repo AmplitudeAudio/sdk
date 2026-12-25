@@ -403,8 +403,10 @@ namespace SparkyStudios::Audio::Amplitude
          * @brief Updates the reflection properties of this room.
          *
          * @note The Engine calls this method automatically on each frame update.
+         *
+         * @param[in] deltaTime The time elapsed since the last frame, in milliseconds.
          */
-        void Update();
+        void Update(AmTime deltaTime);
 
         [[nodiscard]] AM_INLINE bool NeedsUpdate() const
         {

@@ -138,11 +138,11 @@ namespace SparkyStudios::Audio::Amplitude
         return _state;
     }
 
-    void Environment::Update() const
+    void Environment::Update(AmTime deltaTime) const
     {
         if (!Valid())
             return;
 
-        _state->Update();
+        _state->Update(deltaTime);
     }
 } // namespace SparkyStudios::Audio::Amplitude

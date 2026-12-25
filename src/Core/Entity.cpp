@@ -86,12 +86,12 @@ namespace SparkyStudios::Audio::Amplitude
         return Valid() ? _state->GetOrientation() : kDefaultOrientation;
     }
 
-    void Entity::Update() const
+    void Entity::Update(AmTime deltaTime) const
     {
         if (!Valid())
             return;
 
-        _state->Update();
+        _state->Update(deltaTime);
     }
 
     void Entity::SetObstruction(AmReal32 obstruction) const

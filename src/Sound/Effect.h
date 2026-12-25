@@ -73,7 +73,7 @@ namespace SparkyStudios::Audio::Amplitude
         /**
          * @copydoc Effect::Update
          */
-        void Update() override;
+        void Update(AmTime deltaTime) override;
 
         /**
          * @copydoc AssetImpl::LoadDefinition

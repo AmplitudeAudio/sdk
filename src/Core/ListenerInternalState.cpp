@@ -20,8 +20,6 @@ namespace SparkyStudios::Audio::Amplitude
         : _id(kAmInvalidObjectId)
         , _location()
         , _orientation(Orientation::Zero())
-        , _lastLocation()
-        , _velocity()
         , _directivity(0.0f)
         , _directivitySharpness(1.0f)
         , _inverseMatrix(kMatrix4Identity)
@@ -33,8 +31,7 @@ namespace SparkyStudios::Audio::Amplitude
         _id = kAmInvalidObjectId;
         _location = kVector3Zero;
         _orientation = Orientation::Zero();
-        _lastLocation = kVector3Zero;
-        _velocity = kVector3Zero;
+        _motion = {};
         _directivity = 0.0f;
         _directivitySharpness = 1.0f;
         _inverseMatrix = kMatrix4Identity;
@@ -53,8 +50,7 @@ namespace SparkyStudios::Audio::Amplitude
         _id = other->_id;
         _location = other->_location;
         _orientation = other->_orientation;
-        _lastLocation = other->_lastLocation;
-        _velocity = other->_velocity;
+        _motion = other->_motion;
         _directivity = other->_directivity;
         _directivitySharpness = other->_directivitySharpness;
         _inverseMatrix = other->_inverseMatrix;
@@ -62,7 +58,7 @@ namespace SparkyStudios::Audio::Amplitude
 
     void ListenerInternalState::SetLocation(const AmVector3& location)
     {
-        _lastLocation = _location;
+        _motion.Place();
         _location = location;
     }
 
@@ -72,9 +68,10 @@ namespace SparkyStudios::Audio::Amplitude
         _directivitySharpness = sharpness;
     }
 
-    void ListenerInternalState::Update()
+    void ListenerInternalState::Update(AmTime deltaTime)
     {
-        _velocity = Sub(_location, _lastLocation);
+        _motion.Update(_location, deltaTime);
+
         _inverseMatrix = _orientation.GetLookAtMatrix(_location);
     }
 } // namespace SparkyStudios::Audio::Amplitude

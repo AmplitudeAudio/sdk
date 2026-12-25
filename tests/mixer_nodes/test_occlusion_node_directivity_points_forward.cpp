@@ -62,7 +62,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             listenerState.SetLocation({ 0.0f, 0.0f, 0.0f });
             listenerState.SetOrientation(Orientation::Zero());
             listenerState.SetDirectivity(listenerDirectivity.amount, listenerDirectivity.sharpness);
-            listenerState.Update();
+            listenerState.Update(0.0);
             const Listener listener = InitTestListener(&listenerState);
 
             EntityInternalState entityState;
@@ -72,7 +72,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 entityState.SetLocation(sourceLocation);
                 entityState.SetOrientation(sourceOrientation);
                 entityState.SetDirectivity(entityDirectivity->amount, entityDirectivity->sharpness);
-                entityState.Update();
+                entityState.Update(0.0);
                 entity = InitTestEntity(&entityState);
             }
 
@@ -172,7 +172,9 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(std::abs(coincident - ahead) < 1e-4f);
 
             // Without directivity, the position does not matter.
-            AM_EXPECT(std::abs(Render({ 5.0f, 0.0f, 0.0f }, zero, none, std::nullopt) - Render({ 0.0f, 5.0f, 0.0f }, zero, none, std::nullopt)) < 1e-4f);
+            const AmReal32 side = Render({ 5.0f, 0.0f, 0.0f }, zero, none, std::nullopt);
+            const AmReal32 front = Render({ 0.0f, 5.0f, 0.0f }, zero, none, std::nullopt);
+            AM_EXPECT(std::abs(side - front) < 1e-4f);
         }
     };
 
