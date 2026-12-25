@@ -14,29 +14,32 @@ First release of the Amplitude Audio SDK, a cross-platform and data-driven audio
 
 #### Engine
 
-- Projects are described by asset files: engine configuration, buses, sounds, collections, switches, switch containers,
-  events, effects, attenuations, RTPCs, pipelines and sound banks. They are written in JSON, then compiled to binary
-  files.
+- Projects are described by asset files: engine configuration, buses, sounds, collections, switches, switch
+  containers, events, effects, attenuations, RTPCs, pipelines and sound banks. They are written in JSON, then compiled
+  to binary files.
 - Sound banks load from a file or from memory. Their sound files load in the background, once the game calls
   `Engine::StartLoadSoundFiles`.
-- Asset files are checked before they are used: one that is truncated, corrupted or incomplete is refused, with the reason
-  in the log. A sound bank with an asset that does not load is refused as a whole.
+- Asset files are checked before they are used: one that is truncated, corrupted or incomplete is refused, with the
+  reason in the log. A sound bank with an asset that does not load is refused as a whole.
 - Compiled assets carry the version of their format, `AM_DATA_FORMAT_VERSION`. The engine refuses the ones without a
   version, and the ones out of the range it supports. Every 1.x version of the engine will load the assets of 1.0.0.
 - Entities, listeners, rooms and environments represent the game world. The sounds of an entity (`Entity` scope) are
-  affected by the room and the environments they are in. The engine finds the room from the shapes of the rooms, or the
-  game sets it when `track_rooms` is `true`. The game sets the amount of each environment, or the engine computes it
-  from their shapes when `track_environments` is `false`.
+  affected by the room and the environments they are in. The engine finds the room from the shapes of the rooms, or
+  the game sets it when `track_rooms` is `true`. The game sets the amount of each environment, or the engine computes
+  it from their shapes when `track_environments` is `false`.
 - `Channel` controls a playing sound: stop, pause, resume, seek, gain, location, and callbacks when it begins, ends,
   stops, pauses, resumes or loops.
 - Starts, stops, pauses, resumes and seeks can be scheduled on the audio clock, to the sample. A virtual channel
-  ignores the time of a scheduled resume, and resumes at once. It cannot seek. Neither can a channel that plays several
-  sounds, or whose instances have their own positions.
-- A channel can play from many positions at once (`Channel::AddInstance`). The instances share one playback position, or
-  each has its own.
+  ignores the time of a scheduled resume, and resumes at once. So does a switch container in a state without sounds. A
+  virtual channel cannot seek. Neither can a channel in the frame that plays it, one that plays several sounds, or one
+  whose instances have their own positions.
+- A channel can play from many positions at once (`Channel::AddInstance`). The instances share one playback position,
+  or each has its own.
 - When there are more sounds than channels, the ones with the lowest priority become virtual: they are tracked without
-  being mixed, and are heard again when a channel is free. Collections and switch containers are not tracked: they stop
-  when they lose their channel.
+  being mixed, and are heard again when a channel is free. Between equal priorities, the quietest ones do, from their
+  gain and from the gain their attenuation gives for their distance to the listener. The shape of the attenuation zone
+  does not count. A sound never takes the channel of one with a higher priority, even a silent one. Collections and
+  switch containers are not tracked: they stop when they lose their channel.
 - Empty handles are safe to use, such as the result of a refused `Play` or of a `FindBus` with an unknown name: their
   methods do nothing, or return default values. Do not keep the handle of an object you removed, or any handle after
   `Engine::Deinitialize`.
@@ -44,10 +47,15 @@ First release of the Amplitude Audio SDK, a cross-platform and data-driven audio
 #### Sound design
 
 - Collections play one or all of their sounds, at random (with weights, and without repeating the last ones) or in
-  sequence.
-- Switch containers choose what to play from the state of a switch, and can fade to the new state while playing.
-- Events run several actions, in parallel or one after the other: play, pause, resume, stop, mute and unmute buses.
-  Events that run one action after the other can also wait: the first value of `targets` is the time in milliseconds.
+  sequence. The sounds play with the bus, effect, attenuation, spatialization and priority of the collection, and with
+  the gain and pitch of their entry on top of those of the collection. Their own ones are ignored.
+- Switch containers choose what to play from the state of a switch, and can fade to the new state while playing. They
+  stop after the last sound of the current state. With `UpdateOnChange`, they stay silent in a state they have no
+  sound for, and play again when the switch leaves it: they keep their channel meanwhile, so stop the ones you no
+  longer need.
+- Events run several actions, in parallel or one after the other: play, pause, resume, stop, seek, mute and unmute
+  buses. Events that run one action after the other can also wait. The first value of `parameters` is the position of
+  a seek or the time of a wait, in milliseconds.
 - RTPCs drive gains, pitches, priorities, spreads and effect parameters from game values, with optional fades.
 - Buses form a tree, with gain, mute, fades and auto-ducking.
 - Sounds, collections and switch containers can have tags, which node plugins can read.
@@ -63,19 +71,23 @@ First release of the Amplitude Audio SDK, a cross-platform and data-driven audio
 - A limiter keeps the final mix within full scale, and leaves quieter mixes untouched.
 - The way each voice is processed is a graph of nodes, defined in a pipeline asset.
 - Resamplers, from the cheapest to the best: `linear`, `cubic`, `sinc` and `sinc_best` (the default).
-- Long sounds can be streamed: a dedicated thread decodes them ahead of the mixer.
+- Sounds are decoded when their file loads, and stay in memory. Long sounds can be streamed instead: a dedicated
+  thread decodes them ahead of the mixer.
 
 #### Spatial audio
 
-- Constant-power panning on every output layout. Sounds with several channels keep their width, set by `spread`.
+- Constant-power panning on every output layout. Sounds with several channels keep their width, set by `spread`. The
+  closer the direction of a sound is to straight up or straight down, the more it spreads over all the speakers.
 - Binaural rendering for headphones, with ambisonics from first to third order and HRTF datasets.
 - Ambisonic decoding to speakers (AllRAD) for surround outputs, with the `AmbisonicSpeakerDecoder` node. The default
   pipeline of the sample project is made for headphones and stereo.
 - Attenuation with distance and by zone (box, capsule, cone, sphere), air absorption, obstruction, occlusion,
   directivity of sources and listeners, and near-field effect.
 - Doppler effect for entities, listeners and sounds that move, set by `sound_speed` and `doppler_factor`. A movement
-  faster than sound is taken as a teleport, and has no Doppler effect. Neither do channels that play from many positions.
-- Early reflections from the walls of rooms with predefined or custom materials, and reverberation.
+  faster than sound is taken as a teleport, and has no Doppler effect. Neither do channels that play from many
+  positions.
+- Early reflections from the walls of rooms with predefined or custom materials, and reverberation. Its length follows
+  the size of the room and the materials of its walls, up to 10 seconds.
 
 #### Effects
 
@@ -97,8 +109,8 @@ First release of the Amplitude Audio SDK, a cross-platform and data-driven audio
 #### Plugins
 
 - Plugins add drivers, codecs, filters, faders, resamplers, reverbs and pipeline nodes.
-- A plugin is one `PluginDescriptor`, exposed with `AM_DEFINE_PLUGIN`. It is loaded from a shared library on desktop, or
-  linked statically on every platform. A plugin built for another plugin ABI is refused.
+- A plugin is one `PluginDescriptor`, exposed with `AM_DEFINE_PLUGIN`. It is loaded from a shared library on desktop,
+  or linked statically on every platform. A plugin built for another plugin ABI is refused.
 - A plugin can offer its own interfaces to the game, through `Engine::GetPluginInterface`.
 
 #### Tools
@@ -124,32 +136,14 @@ First release of the Amplitude Audio SDK, a cross-platform and data-driven audio
 
 ### Known issues
 
-#### Engine
-
-- The `Seek` action of events does nothing. Use `Channel::SetPlaybackPosition`.
-- The sounds of a collection play with their own effect, attenuation and spatialization, not with those of the
-  collection. For gain and pitch it is the opposite: only those of the collection apply. The ones set on its entries, or
-  on the sounds, are ignored.
-- When the current state of a switch container plays several sounds, the first one that ends stops the others.
-- A playing switch container stops when its switch goes to a state it has no sound for, and does not start again when the
-  switch leaves that state.
-- A sound that is not streamed is decoded when it starts, on the thread that calls `Engine::AdvanceFrame`, unless it is
-  already playing. Long sounds can delay that frame: stream them.
-- Every loaded sound keeps its file open.
-- A priority driven by an RTPC is read when the sound starts, and then only when its gain changes.
-- The distance of a sound does not lower its priority when channels are shared out.
-
 #### Spatial audio
 
 - The reverberation and reflections of a sound stop with it, instead of fading out.
-- The reverberation of a room depends on its proportions, not on its size. `Dattorro` also ignores the materials of the
-  walls.
-- An environment cannot replace the original sound: a low-pass filter does not muffle it, but makes its low frequencies up
-  to 6 dB louder.
+- An environment cannot replace the original sound: a low-pass filter does not muffle it, but makes its low
+  frequencies up to 6 dB louder.
 - Obstruction, occlusion and room gain change in steps, which can be heard when they change fast.
-- With HRTF, when the instances of a channel share one playback position, their directions sweep from one to the next in
-  each block, so they sound blurred.
-- `SpeakerPanning` ignores the height of the sounds.
+- With HRTF, when the instances of a channel share one playback position, their directions sweep from one to the next
+  in each block, so they sound blurred.
 
 #### Effects
 
@@ -157,7 +151,7 @@ First release of the Amplitude Audio SDK, a cross-platform and data-driven audio
 
 #### Platforms
 
-- On iOS, opening a file reads all of it, packages included. The restart after an interruption is only tried once: if the
-  system refuses it, the game stays silent.
-- The CMake package does not list the libraries the static SDK depends on, such as LZ4 and the system libraries of your
-  platform: link them yourself, or use the shared library.
+- On iOS, opening a file reads all of it, packages included. The restart after an interruption is only tried once: if
+  the system refuses it, the game stays silent.
+- The CMake package does not list the libraries the static SDK depends on, such as LZ4 and the system libraries of
+  your platform: link them yourself, or use the shared library.
