@@ -19,6 +19,11 @@
 
 namespace SparkyStudios::Audio::Amplitude
 {
+    // Built at load: the audio thread reads them.
+    static const Orientation kDefaultOrientation = Orientation::Zero();
+    static const BoxShape kDefaultShape(0.0f, 0.0f, 0.0f);
+    static const RoomWallMaterial kDefaultMaterial{};
+
     bool RoomWallMaterial::operator==(const RoomWallMaterial& other) const
     {
         return std::memcmp(&m_absorptionCoefficients, &other.m_absorptionCoefficients, sizeof(AmReal32) * 9) == 0;
@@ -44,7 +49,7 @@ namespace SparkyStudios::Audio::Amplitude
 
     bool Room::Valid() const
     {
-        return _state != nullptr && _state->GetId() != kAmInvalidObjectId && _state->node.in_list();
+        return _state != nullptr && _state->IsAlive();
     }
 
     AmRoomID Room::GetId() const
@@ -54,67 +59,74 @@ namespace SparkyStudios::Audio::Amplitude
 
     void Room::SetLocation(const AmVector3& location) const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->SetLocation(location);
+        if (!Valid())
+            return;
+
+        _state->SetLocation(location);
     }
 
     const AmVector3& Room::GetLocation() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetLocation();
+        return Valid() ? _state->GetLocation() : kVector3Zero;
     }
 
     void Room::SetOrientation(const Orientation& orientation) const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->SetOrientation(orientation);
+        if (!Valid())
+            return;
+
+        _state->SetOrientation(orientation);
     }
 
     const Orientation& Room::GetOrientation() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetOrientation();
+        return Valid() ? _state->GetOrientation() : kDefaultOrientation;
     }
 
     AmVector3 Room::GetDirection() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetDirection();
+        return Valid() ? _state->GetDirection() : kVector3Zero;
     }
 
     AmVector3 Room::GetUp() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetUp();
+        return Valid() ? _state->GetUp() : kVector3Zero;
     }
 
     void Room::SetDimensions(AmVector3 dimensions) const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->SetDimensions(dimensions);
     }
 
     void Room::SetShape(const BoxShape& shape) const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->SetShape(shape);
     }
 
     const BoxShape& Room::GetShape() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetShape();
+        return Valid() ? _state->GetShape() : kDefaultShape;
     }
 
     void Room::SetWallMaterial(eRoomWall wall, const RoomWallMaterial& material) const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->SetWallMaterial(wall, material);
     }
 
     void Room::SetAllWallMaterials(const RoomWallMaterial& material) const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->SetWallMaterial(eRoomWall_Left, material);
         _state->SetWallMaterial(eRoomWall_Right, material);
         _state->SetWallMaterial(eRoomWall_Floor, material);
@@ -131,7 +143,9 @@ namespace SparkyStudios::Audio::Amplitude
         const RoomWallMaterial& frontWallMaterial,
         const RoomWallMaterial& backWallMaterial) const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->SetWallMaterial(eRoomWall_Left, leftWallMaterial);
         _state->SetWallMaterial(eRoomWall_Right, rightWallMaterial);
         _state->SetWallMaterial(eRoomWall_Floor, floorMaterial);
@@ -142,44 +156,43 @@ namespace SparkyStudios::Audio::Amplitude
 
     const RoomWallMaterial& Room::GetWallMaterial(eRoomWall wall) const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetWallMaterial(wall);
+        return Valid() ? _state->GetWallMaterial(wall) : kDefaultMaterial;
     }
 
     void Room::SetGain(AmReal32 gain) const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->SetGain(gain);
+        if (!Valid())
+            return;
+
+        _state->SetGain(gain);
     }
 
     AmReal32 Room::GetGain() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetGain();
+        return Valid() ? _state->GetGain() : 0.0f;
     }
 
     AmReal32 Room::GetVolume() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetVolume();
+        return Valid() ? _state->GetVolume() : 0.0f;
     }
 
     AmVector3 Room::GetDimensions() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetDimensions();
+        return Valid() ? _state->GetDimensions() : kVector3Zero;
     }
 
     AmReal32 Room::GetSurfaceArea(eRoomWall wall) const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetSurfaceArea(wall);
+        return Valid() ? _state->GetSurfaceArea(wall) : 0.0f;
     }
 
-    void Room::Update() const
+    void Room::Update(AmTime deltaTime) const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->Update();
+        if (!Valid())
+            return;
+
+        _state->Update(deltaTime);
     }
 
     RoomInternalState* Room::GetState() const

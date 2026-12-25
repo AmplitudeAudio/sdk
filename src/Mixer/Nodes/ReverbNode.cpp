@@ -18,7 +18,6 @@
 #include <Mixer/Nodes/ReverbNode.h>
 
 #include <algorithm>
-#include <numeric>
 
 namespace SparkyStudios::Audio::Amplitude
 {
@@ -55,30 +54,25 @@ namespace SparkyStudios::Audio::Amplitude
         }
     }
 
-    void ReverbNodeInstance::UpdateRoomParameters(const Room& room)
+    bool ReverbNodeInstance::UpdateRoomParameters(const Room& room)
     {
-        if (_reverbInstance == nullptr)
-            return;
+        // How much pressure each wall reflects; what is missing from the reflected energy was absorbed.
+        const AmReal32* reflections = room.GetState()->GetCoefficients();
 
-        // Set room size
-        AmReal32 maxSurface = 0.0f;
-
+        AmReal32 area = 0.0f;
+        AmReal32 absorbingArea = 0.0f;
         for (AmUInt32 i = 0; i < kAmRoomSurfaceCount; ++i)
-            if (const AmReal32 surface = room.GetSurfaceArea(static_cast<eRoomWall>(i)); surface > maxSurface)
-                maxSurface = surface;
-
-        const AmReal32 roomSize = maxSurface > 0.0f ? room.GetVolume() / (maxSurface * std::sqrt(maxSurface)) : 0.0f;
-
-        // Set room total absorption
-        AmReal32 absorption = 0.0f;
-        if (room.GetState() != nullptr)
         {
-            const auto* roomCoefficients = room.GetState()->GetCoefficients();
-            if (roomCoefficients != nullptr)
-                absorption = std::accumulate(roomCoefficients, roomCoefficients + kAmRoomSurfaceCount, 0.0f) / kAmRoomSurfaceCount;
+            const AmReal32 wall = room.GetSurfaceArea(static_cast<eRoomWall>(i));
+            area += wall;
+            absorbingArea += wall * (1.0f - reflections[i] * reflections[i]);
         }
 
-        _reverbInstance->SetRoomParameters(roomSize, absorption);
+        if (absorbingArea >= area)
+            return false;
+
+        _reverbInstance->SetRoomParameters(4.0f * room.GetVolume() / area, absorbingArea / area);
+        return true;
     }
 
     void ReverbNodeInstance::Configure(AmUInt64 frameCount, AmUInt16 channelCount)
@@ -115,18 +109,11 @@ namespace SparkyStudios::Audio::Amplitude
         }
 
         // Only parameters change here; the reverb's delay lines keep their tail across blocks.
-        UpdateRoomParameters(room);
+        const bool reflects = UpdateRoomParameters(room);
 
-        const Channel& channel = layer->GetChannel();
-        if (!channel.Valid() || channel.GetState() == nullptr)
-        {
-            MuteTail();
-            return nullptr;
-        }
+        const AmReal32 roomGain = layer->GetRoomGain();
 
-        const AmReal32 roomGain = channel.GetState()->GetRoomGain(room.GetId());
-
-        if (roomGain < kEpsilon)
+        if (!reflects || roomGain < kEpsilon)
         {
             MuteTail();
             return nullptr;

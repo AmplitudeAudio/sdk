@@ -28,11 +28,14 @@ namespace SparkyStudios::Audio::Amplitude::Internal
     public:
         RoomReverb(AmUInt64 sampleRate);
 
-        void SetRoomSize(AmReal32 roomSize);
+        void SetReverbTime(AmReal32 reverbTime);
         void SetRoomAbsorption(AmReal32 roomAbsorption);
 
         void Process(AmReal32 x, AmReal32& l, AmReal32& r);
         void Process(const AudioBuffer& input, AudioBuffer& output);
+
+    private:
+        AmReal32 _reverbTime = -1.0f;
     };
 } // namespace SparkyStudios::Audio::Amplitude
 

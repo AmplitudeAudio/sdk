@@ -86,7 +86,6 @@ namespace SparkyStudios::Audio::Amplitude
     {
         _buffer = nullptr;
         _bufferLength = 0;
-        _bufferOffset = 0;
         _offset = 0;
         _index = 0;
 
@@ -104,25 +103,25 @@ namespace SparkyStudios::Audio::Amplitude
 
         _offset += frames;
         _offset %= _bufferLength;
+
+        _index = std::fmod(_index + static_cast<AmReal64>(frames) * GetModulationStep(sampleRate), 2.0 * M_PI);
     }
 
     void FlangerFilterInstance::ProcessChannel(
         const AudioBuffer& in, AudioBuffer& out, AmUInt16 channel, AmUInt64 frames, AmUInt32 sampleRate)
     {
-        const auto channels = in.GetChannelCount();
-        const auto maxSamples =
-            static_cast<AmUInt32>(std::ceil(m_parameters[FlangerFilter::ATTRIBUTE_DELAY] * static_cast<AmReal32>(sampleRate)));
+        const AmUInt32 maxSamples = GetMaxDelay(sampleRate);
 
-        const AmUInt64 o = channel * _bufferLength;
-        const AmReal64 i = m_parameters[FlangerFilter::ATTRIBUTE_FREQUENCY] * M_PI * 2 / static_cast<AmReal64>(sampleRate);
+        const AmUInt64 o = static_cast<AmUInt64>(channel) * _bufferLength;
+        const AmReal64 step = GetModulationStep(sampleRate);
 
         const auto& inChannel = in.GetChannel(channel);
         auto& outChannel = out.GetChannel(channel);
 
         for (AmUInt64 f = 0; f < frames; f++)
         {
-            const auto delay = static_cast<AmInt32>(std::floor(static_cast<AmReal64>(maxSamples) * (1 + std::cos(_index))) / 2);
-            _index += i;
+            const AmReal64 index = _index + static_cast<AmReal64>(f) * step;
+            const auto delay = static_cast<AmInt32>(std::floor(static_cast<AmReal64>(maxSamples) * (1 + std::cos(index))) / 2);
 
             const AmReal32 x = inChannel[f];
             /* */ AmReal32 y;
@@ -140,6 +139,16 @@ namespace SparkyStudios::Audio::Amplitude
         _offset -= frames;
     }
 
+    AmUInt32 FlangerFilterInstance::GetMaxDelay(AmUInt32 sampleRate) const
+    {
+        return static_cast<AmUInt32>(std::ceil(m_parameters[FlangerFilter::ATTRIBUTE_DELAY] * static_cast<AmReal32>(sampleRate)));
+    }
+
+    AmReal64 FlangerFilterInstance::GetModulationStep(AmUInt32 sampleRate) const
+    {
+        return m_parameters[FlangerFilter::ATTRIBUTE_FREQUENCY] * M_PI * 2 / static_cast<AmReal64>(sampleRate);
+    }
+
     FlangerFilterInstance::~FlangerFilterInstance()
     {
         ampoolfree(eMemoryPoolKind_Filtering, _buffer);
@@ -147,14 +156,16 @@ namespace SparkyStudios::Audio::Amplitude
 
     void FlangerFilterInstance::InitBuffer(AmUInt16 channels, AmUInt32 sampleRate)
     {
-        const auto maxSamples =
-            static_cast<AmUInt32>(std::ceil(m_parameters[FlangerFilter::ATTRIBUTE_DELAY] * static_cast<AmReal32>(sampleRate)));
+        // One more than the longest delay, which would otherwise read back the sample just written.
+        const AmUInt32 requiredLength = GetMaxDelay(sampleRate) + 1;
 
-        if (_bufferLength < maxSamples)
+        if (_bufferLength < requiredLength)
         {
             ampoolfree(eMemoryPoolKind_Filtering, _buffer);
 
-            _bufferLength = maxSamples;
+            _bufferLength = requiredLength;
+            _offset = 0;
+
             const AmUInt32 size = _bufferLength * channels * sizeof(AmReal32);
 
             _buffer = static_cast<AmReal32Buffer>(ampoolmalloc(eMemoryPoolKind_Filtering, size));

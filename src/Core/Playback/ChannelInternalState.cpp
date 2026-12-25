@@ -14,7 +14,9 @@
 
 #include <algorithm>
 #include <atomic>
+#include <algorithm>
 #include <ranges>
+#include <utility>
 
 #include <SparkyStudios/Audio/Amplitude/Amplitude.h>
 
@@ -22,6 +24,7 @@
 #include <Core/EntityInternalState.h>
 #include <Core/Playback/BusInternalState.h>
 #include <Core/Playback/ChannelInternalState.h>
+#include <Mixer/LayerScene.h>
 #include <Sound/TagSet.h>
 
 #include <Utils/intrusive_list.h>
@@ -34,6 +37,9 @@
 namespace SparkyStudios::Audio::Amplitude
 {
     static std::atomic<AmUInt64> gChannelInstanceGeneration{ 1 };
+
+    /// The time constant of the Doppler factors, in milliseconds.
+    static constexpr AmTime kDopplerSmoothingTime = 100.0;
 
     // Removes this channel state from all lists.
     void ChannelInternalState::Remove()
@@ -50,8 +56,11 @@ namespace SparkyStudios::Audio::Amplitude
     {
         _realChannel._layers.clear();
         _realChannel._playedSounds.clear();
+        _realChannel._pitch = 1.0f;
+        _realChannel._playSpeed = 1.0f;
         _virtualCursor.Clear();
 
+        _motion = {};
         _dopplerFactors.clear();
         _channelState = eChannelPlaybackState_Stopped;
         _switchContainer = nullptr;
@@ -63,7 +72,10 @@ namespace SparkyStudios::Audio::Amplitude
         _scheduledStartFrame = kVoiceAsap;
         _stopEventPending = false;
         _stopFired = false;
-        _pendingEventCount = 0;
+        _startExpected = false;
+        _awaitsRealChannel = false;
+        _startFadeIn = 0.0;
+        _pendingEvents.clear();
         _deferredEvents = 0;
         _virtualPaused = false;
         _hasScheduledCommand = false;
@@ -72,6 +84,12 @@ namespace SparkyStudios::Audio::Amplitude
         _userGain = 0.0f;
         _gain = 0.0f;
         _realGain = 0.0f;
+        _distanceGain.reset();
+        _priorityDirty = true;
+        _pitch = 1.0f;
+        _roomGains.clear();
+        _playingSwitchContainerStateId = kAmInvalidObjectId;
+        _previousSwitchContainerStateId = kAmInvalidObjectId;
         _location = kVector3Zero;
         _channelStateId = 0;
 
@@ -174,9 +192,75 @@ namespace SparkyStudios::Audio::Amplitude
             _room.GetState()->GetPlayingSoundList().push_front(*this);
     }
 
+    void ChannelInternalState::ExpectStart()
+    {
+        _startExpected = true;
+    }
+
+    bool ChannelInternalState::StartExpected()
+    {
+        if (!_startExpected || Paused())
+            return true;
+
+        // The clock reached the scheduled command first: there is nothing to start.
+        if (_hasScheduledCommand && _engine->GetAudioClock() >= _scheduledCommandFrame)
+        {
+            _hasScheduledCommand = false;
+
+            if (_scheduledTarget == eChannelPlaybackState_Stopped)
+                Halt();
+            else
+                Pause();
+
+            return true;
+        }
+
+        return Play();
+    }
+
+    void ChannelInternalState::ResumeExpectedStart(AmTime fadeIn, AmUInt64 clock)
+    {
+        _virtualPaused = false;
+
+        // The shortest fade is there to avoid a click, which the beginning of a sound does not need.
+        _startFadeIn = fadeIn > kMinFadeDuration ? fadeIn : 0.0;
+
+        if (clock != kVoiceAsap)
+            _scheduledStartFrame = clock;
+
+        if (!Play())
+        {
+            SettleStopped();
+            return;
+        }
+
+        TriggerOnNextFrame(eChannelEvent_Resume);
+    }
+
+    void ChannelInternalState::AttachScheduledCommand(RealChannelPlayOptions& options) const
+    {
+        if (!_hasScheduledCommand)
+            return;
+
+        options.commandKind = _scheduledTarget == eChannelPlaybackState_Stopped ? eVoiceCommandKind::Stop : eVoiceCommandKind::Pause;
+        options.commandFrame = _scheduledCommandFrame;
+        options.commandFade = _scheduledCommandFade;
+    }
+
+    RealChannelPlayOptions ChannelInternalState::TakeStartOptions()
+    {
+        RealChannelPlayOptions options;
+        options.startFrame = std::exchange(_scheduledStartFrame, kVoiceAsap);
+        options.fadeIn = std::exchange(_startFadeIn, 0.0);
+        AttachScheduledCommand(options);
+        return options;
+    }
+
     bool ChannelInternalState::Play()
     {
         _stopFired = false;
+        _startExpected = false;
+        _awaitsRealChannel = false;
 
         if (_engine->IsStopping())
             return false;
@@ -227,7 +311,29 @@ namespace SparkyStudios::Audio::Amplitude
 
     void ChannelInternalState::Pause()
     {
-        if (Paused() || !Valid() || IsFadingOutToStopped())
+        // A stopped channel keeps its voices for a last short fade: pausing them would bring it back.
+        if (Stopped())
+            return;
+
+        // Nothing started yet: resuming it is its first start.
+        if (_awaitsRealChannel)
+        {
+            _awaitsRealChannel = false;
+            _startExpected = true;
+        }
+
+        if (_startExpected && !Paused())
+        {
+            _virtualPaused = !IsReal();
+            _channelState = eChannelPlaybackState_Paused;
+            TriggerOnNextFrame(eChannelEvent_Pause);
+            return;
+        }
+
+        if (!Valid())
+            return PauseVirtual();
+
+        if (Paused() || IsFadingOutToStopped())
             return;
 
         if (_realChannel.Pause())
@@ -237,8 +343,24 @@ namespace SparkyStudios::Audio::Amplitude
         }
     }
 
+    void ChannelInternalState::PauseVirtual()
+    {
+        if (Paused() || Stopped() || !IsAlive() || !_virtualCursor.IsAnchored())
+            return;
+
+        // Same as a demoted paused channel: the cursor is frozen here until the game resumes it.
+        const AmUInt64 now = _engine->GetMixer()->GetAudioClock();
+        AnchorVirtualCursor(_virtualCursor.PositionAt(now), now, _virtualCursor.LoopsRemainingAt(now));
+        _virtualPaused = true;
+        _channelState = eChannelPlaybackState_Paused;
+        TriggerOnNextFrame(eChannelEvent_Pause);
+    }
+
     void ChannelInternalState::Resume()
     {
+        if (_startExpected && Paused())
+            return ResumeExpectedStart(0.0, kVoiceAsap);
+
         if (_virtualPaused && Paused() && IsAlive())
         {
             AM_UNUSED(ResumeFrozen(kStealFade));
@@ -289,7 +411,7 @@ namespace SparkyStudios::Audio::Amplitude
 
     bool ChannelInternalState::ScheduleStart(AmUInt64 clock)
     {
-        if (_channelState != eChannelPlaybackState_Pending)
+        if (_channelState != eChannelPlaybackState_Pending && !_startExpected)
         {
             amLogWarning("Cannot schedule the start of channel " AM_ID_CHAR_FMT ": it already started.", _channelStateId);
             return false;
@@ -301,6 +423,9 @@ namespace SparkyStudios::Audio::Amplitude
 
     void ChannelInternalState::FadeIn(AmTime duration, AmUInt64 clock)
     {
+        if (_startExpected && Paused())
+            return ResumeExpectedStart(duration, clock);
+
         if (_virtualPaused && Paused() && IsAlive())
         {
             AM_UNUSED(ResumeFrozen(duration));
@@ -314,7 +439,12 @@ namespace SparkyStudios::Audio::Amplitude
         _realGain = _gain;
 
         if (!_realChannel.ResumeWithFade(duration, clock))
+        {
+            if (WaitsForSwitch())
+                Resume();
+
             return;
+        }
 
         _channelState = eChannelPlaybackState_FadingIn;
         AmTime delay = 0.0;
@@ -353,7 +483,25 @@ namespace SparkyStudios::Audio::Amplitude
             (_targetFadeOutState == eChannelPlaybackState_Stopped || targetState == eChannelPlaybackState_Paused))
             return;
 
-        if ((clock == kVoiceAsap && _realGain <= kEpsilon) || !Valid())
+        const bool scheduled = clock != kVoiceAsap && clock > _engine->GetAudioClock();
+
+        const auto keepScheduledCommand = [&]()
+        {
+            _hasScheduledCommand = true;
+            _scheduledTarget = targetState;
+            _scheduledCommandFrame = clock;
+            _scheduledCommandFade = duration;
+        };
+
+        // No voice can take the command yet: keep it for the next one that starts.
+        if (scheduled && (_startExpected || !Valid() || WaitsForSwitch()))
+        {
+            keepScheduledCommand();
+            return;
+        }
+
+        // A channel that has not started has nothing to fade.
+        if (_startExpected || (clock == kVoiceAsap && _realGain <= kEpsilon) || !Valid() || WaitsForSwitch())
         {
             if (targetState == eChannelPlaybackState_Stopped)
                 return Halt();
@@ -370,11 +518,9 @@ namespace SparkyStudios::Audio::Amplitude
 
         // A command for a later frame does not change the channel yet: it keeps playing (and following its emitter) until
         // the clock gets there. A stop that is not scheduled overrides a scheduled one.
-        if (clock != kVoiceAsap && clock > _engine->GetAudioClock())
+        if (scheduled)
         {
-            _hasScheduledCommand = true;
-            _scheduledTarget = targetState;
-            _scheduledCommandFrame = clock;
+            keepScheduledCommand();
             return;
         }
 
@@ -405,7 +551,7 @@ namespace SparkyStudios::Audio::Amplitude
 
         // A channel that lost its real channel since the command was scheduled has nothing rendering to fade, and the
         // voice that carried the command is gone: resolve the command here.
-        if (!Valid())
+        if (!Valid() || WaitsForSwitch())
         {
             if (_scheduledTarget == eChannelPlaybackState_Stopped)
             {
@@ -413,16 +559,7 @@ namespace SparkyStudios::Audio::Amplitude
                 return;
             }
 
-            if (!Paused() && IsAlive() && _virtualCursor.IsAnchored())
-            {
-                // Same as a demoted paused channel: the cursor is frozen here until the game resumes it.
-                const AmUInt64 now = _engine->GetMixer()->GetAudioClock();
-                AnchorVirtualCursor(_virtualCursor.PositionAt(now), now);
-                _virtualPaused = true;
-                _channelState = eChannelPlaybackState_Paused;
-                TriggerOnNextFrame(eChannelEvent_Pause);
-            }
-
+            Pause();
             return;
         }
 
@@ -512,16 +649,20 @@ namespace SparkyStudios::Audio::Amplitude
         return amEngine;
     }
 
-    void ChannelInternalState::AnchorVirtualCursor(AmUInt64 position, AmUInt64 clock)
+    void ChannelInternalState::AnchorVirtualCursor(AmUInt64 position, AmUInt64 clock, AmUInt32 passesLeft)
     {
         // Virtual cursors cover channels playing a single Sound only: a collection's or switch container's position
         // spans several sounds, so those stop when virtual.
         if (_sound == nullptr)
             return;
 
+        // Its file may still be loading.
+        if (!_sound->IsLoaded())
+            return;
+
         const SoundFormat& format = _sound->GetFormat();
         const AmplimixImpl& mixer = *_engine->GetMixer();
-        const AmUInt32 outputRate = mixer.GetDeviceDescription().mRequestedOutputSampleRate;
+        const AmUInt32 outputRate = mixer.GetOutputSampleRate();
         if (format.GetSampleRate() == 0 || format.GetFramesCount() == 0 || outputRate == 0)
             return;
 
@@ -532,12 +673,13 @@ namespace SparkyStudios::Audio::Amplitude
         // still ahead of it (0 loops forever, the sound's own convention). The passes already done are known while a
         // layer still exists (a demotion), and none are when a sound starts virtual.
         const AmUInt32 totalLoops = _sound->GetLoopCount();
-        AmUInt32 loopsRemaining = totalLoops;
-        if (totalLoops != 0 && !_realChannel._layers.empty())
+        AmUInt32 loopsRemaining = passesLeft != 0 ? passesLeft : totalLoops;
+        if (passesLeft == 0 && totalLoops != 0 && !_realChannel._layers.empty())
         {
             const SoundInstance* instance = _realChannel._layers.begin()->second.soundInstance;
             const AmUInt32 done = instance != nullptr ? instance->GetCurrentLoopCount() : 0;
-            loopsRemaining = done < totalLoops ? totalLoops - done : 1;
+            const AmUInt32 total = instance != nullptr ? instance->GetSettings().m_loopCount : totalLoops;
+            loopsRemaining = done < total ? total - done : 1;
         }
 
         _virtualCursor.Anchor(position, clock, rate, 0, format.GetFramesCount(), _sound->IsLoop(), loopsRemaining);
@@ -577,12 +719,19 @@ namespace SparkyStudios::Audio::Amplitude
     {
         // The cursor was frozen while paused: it runs again from here.
         if (_virtualCursor.IsAnchored())
-            AnchorVirtualCursor(_virtualCursor.GetAnchorPosition(), _engine->GetMixer()->GetAudioClock());
+            AnchorVirtualCursor(
+                _virtualCursor.GetAnchorPosition(), _engine->GetMixer()->GetAudioClock(),
+                _virtualCursor.LoopsRemainingAt(_virtualCursor.GetAnchorClock()));
 
         _virtualPaused = false;
         _channelState = eChannelPlaybackState_Playing;
 
-        if (IsReal() && !Promote(fadeIn))
+        if (!IsReal())
+        {
+            _startFadeIn = fadeIn; // For the voice it gets if it is promoted meanwhile.
+            _awaitsRealChannel = !_virtualCursor.IsAnchored();
+        }
+        else if (!Promote(fadeIn))
         {
             SettleStopped();
             return false;
@@ -595,12 +744,30 @@ namespace SparkyStudios::Audio::Amplitude
     bool ChannelInternalState::Promote(AmTime fadeIn)
     {
         if (_sound == nullptr || !_virtualCursor.IsAnchored())
-            return Play(); // Collections, switch containers and never-anchored sounds restart from the beginning.
+        {
+            // Collections, switch containers and never-anchored sounds restart from the beginning.
+            return Play();
+        }
 
         RealChannelPlayOptions options;
-        options.fadeIn = fadeIn;
         options.startPosition = _virtualCursor.GetAnchorPosition();
         options.startPositionClock = _virtualCursor.GetAnchorClock();
+
+        const AmTime startFadeIn = std::exchange(_startFadeIn, 0.0);
+        if (const AmUInt64 now = _engine->GetMixer()->GetAudioClock(); options.startPositionClock > now)
+        {
+            // Scheduled to start later: the voice starts it then, as if the channel had always been real.
+            options.startFrame = options.startPositionClock;
+            options.fadeIn = startFadeIn;
+        }
+        else
+        {
+            const AmTime elapsed = static_cast<AmTime>(now - options.startPositionClock) * kAmSecond /
+                static_cast<AmTime>(_engine->GetMixer()->GetOutputSampleRate());
+            options.fadeIn = AM_MAX(fadeIn, startFadeIn - elapsed);
+        }
+
+        AttachScheduledCommand(options);
 
         SoundInstance* instance = _sound->CreateInstance();
 
@@ -617,27 +784,25 @@ namespace SparkyStudios::Audio::Amplitude
         return success;
     }
 
-    AmReal32 ChannelInternalState::Priority() const
+    const SoundObject* ChannelInternalState::GetPlayingObject() const
+    {
+        if (_switchContainer != nullptr)
+            return static_cast<const SwitchContainer*>(_switchContainer);
+        if (_collection != nullptr)
+            return static_cast<const Collection*>(_collection);
+
+        return static_cast<const Sound*>(_sound);
+    }
+
+    const ChannelPriority& ChannelInternalState::Priority() const
     {
         if (_priorityDirty)
         {
-            if (_switchContainer != nullptr)
-            {
-                _cachedPriority = GetGain() * _switchContainer->GetPriority().GetValue();
-            }
-            else if (_collection != nullptr)
-            {
-                _cachedPriority = GetGain() * _collection->GetPriority().GetValue();
-            }
-            else if (_sound != nullptr)
-            {
-                _cachedPriority = GetGain() * _sound->GetPriority().GetValue();
-            }
-            else
-            {
-                AMPLITUDE_ASSERT(false); // Should never fall in this case...
-                return 0.0f;
-            }
+            const SoundObject* object = GetPlayingObject();
+            AMPLITUDE_ASSERT(object != nullptr); // Should never fall in this case...
+            _cachedPriority = {};
+            if (object != nullptr)
+                _cachedPriority = { object->GetPriority().GetValue(), GetGain() * _distanceGain.value_or(1.0f) };
 
             _priorityDirty = false;
         }
@@ -645,33 +810,81 @@ namespace SparkyStudios::Audio::Amplitude
         return _cachedPriority;
     }
 
-    void ChannelInternalState::AdvanceFrame([[maybe_unused]] AmTime deltaTime)
+    void ChannelInternalState::UpdatePriority(AmReal32 distanceGain)
+    {
+        // Two moving sounds at about the same distance would otherwise take the real channel of each other all the time.
+        constexpr AmReal32 kMinChange = 0.1f;
+
+        if (!_distanceGain ||
+            (distanceGain != *_distanceGain &&
+             (distanceGain <= 0.0f || std::abs(distanceGain - *_distanceGain) >= kMinChange * *_distanceGain)))
+        {
+            _distanceGain = distanceGain;
+            _priorityDirty = true;
+        }
+
+        const SoundObject* object = GetPlayingObject();
+        if (object != nullptr && object->GetPriority().GetValue() != _cachedPriority.priority)
+            _priorityDirty = true;
+    }
+
+    void ChannelInternalState::UpdateDopplerFactors(AmTime deltaTime)
+    {
+        // The instances of a channel are at locations of their own, but all of them play at the pitch of the channel.
+        if (_instancingEnabled)
+        {
+            _dopplerFactors.clear();
+            return;
+        }
+
+        const AmReal32 soundSpeed = _engine->GetSoundSpeed();
+        const AmVector3 velocity = _entity.Valid() ? _entity.GetVelocity() : _motion.GetVelocity();
+
+        // Games often move their objects at another rate than the engine frames, which makes the velocities uneven.
+        const auto smoothing = static_cast<AmReal32>(1.0 - std::exp(-deltaTime / kDopplerSmoothingTime));
+
+        for (auto&& listener : _engine->GetState()->listener_list)
+        {
+            if (listener.GetId() == kAmInvalidObjectId)
+                continue;
+
+            // Faster than sound: the game most likely placed one of them somewhere else, which should not be heard as a movement.
+            const bool teleported = Length(velocity) > soundSpeed || Length(listener.GetVelocity()) > soundSpeed;
+
+            AmReal32 target = 1.0f;
+            if (!teleported)
+                target = ComputeDopplerFactor(
+                    Sub(GetLocation(), listener.GetLocation()), velocity, listener.GetVelocity(), soundSpeed, _engine->GetDopplerFactor());
+
+            if (const auto [it, inserted] = _dopplerFactors.try_emplace(listener.GetId(), target); !inserted)
+                it->second += (target - it->second) * smoothing;
+        }
+    }
+
+    void ChannelInternalState::AdvanceFrame(AmTime deltaTime)
     {
         // Before the paused/stopped early out: property changes made while paused still have to reach the mixer.
         FlushInstanceSnapshot();
 
-        if (_hasScheduledCommand && _engine->GetAudioClock() >= _scheduledCommandFrame)
+        if (!_entity.Valid())
+            _motion.Update(_location, deltaTime);
+
+        // StartExpected() settles the command of a channel about to start.
+        if (_hasScheduledCommand && _engine->GetAudioClock() >= _scheduledCommandFrame && (!_startExpected || Paused()))
             ActivateScheduledCommand();
 
         // Skip paused and stopped channels
         if (_channelState == eChannelPlaybackState_Paused || _channelState == eChannelPlaybackState_Stopped)
             return;
 
+        // Real channels are handed out right after this: a channel still virtual on the next frame lost, and one with a
+        // scheduled start keeps competing until that frame.
+        if (_awaitsRealChannel)
+            _awaitsRealChannel = _scheduledStartFrame != kVoiceAsap && _scheduledStartFrame > _engine->GetAudioClock();
+
         const AmTime currentTime = _engine->GetTotalTime();
 
-        // Update Doppler factors
-        if (_entity.Valid())
-        {
-            for (auto&& listener : _engine->GetState()->listener_list)
-            {
-                if (listener.GetId() == kAmInvalidObjectId)
-                    continue;
-
-                _dopplerFactors[listener.GetId()] = ComputeDopplerFactor(
-                    Sub(_entity.GetLocation(), listener.GetLocation()), _entity.GetVelocity(), listener.GetVelocity(),
-                    _engine->GetSoundSpeed(), _engine->GetDopplerFactor());
-            }
-        }
+        UpdateDopplerFactors(deltaTime);
 
         // Update Room gains
         if (_room.Valid())
@@ -692,8 +905,8 @@ namespace SparkyStudios::Audio::Amplitude
             _roomGains[_room.GetId()] = _room.GetGain() * gain;
         }
 
-        // Update sounds if playing a switch container
-        if (_switchContainer != nullptr && _channelState != eChannelPlaybackState_FadingIn &&
+        // Update sounds if playing a switch container. A virtual one picks its state when it gets its real channel.
+        if (_switchContainer != nullptr && IsReal() && _channelState != eChannelPlaybackState_FadingIn &&
             _channelState != eChannelPlaybackState_FadingOut)
         {
             const SwitchContainerDefinition* definition = _switchContainer->GetDefinition();
@@ -708,9 +921,8 @@ namespace SparkyStudios::Audio::Amplitude
                 // Build a map for faster layer lookup, before the outgoing items' layers are faded out.
                 std::unordered_map<AmObjectID, AmUInt32> soundToLayer;
                 for (const auto& [layerId, layerData] : _realChannel._layers)
-                    soundToLayer[layerData.soundInstance->GetSettings().m_id] = layerId;
-
-                const bool isReal = IsReal();
+                    if (!layerData.stopping)
+                        soundToLayer[layerData.soundInstance->GetSettings().m_id] = layerId;
 
                 for (const auto& item : previousItems)
                 {
@@ -731,9 +943,8 @@ namespace SparkyStudios::Audio::Amplitude
                     }
 
                     // Old layers finish on their own and are forgotten on their Finished event.
-                    if (isReal)
-                        if (const auto layerIt = soundToLayer.find(item.m_id); layerIt != soundToLayer.end())
-                            _realChannel.FadeOutLayer(layerIt->second, _switchContainer->GetFaderOut(item.m_id)->GetDuration());
+                    if (const auto layerIt = soundToLayer.find(item.m_id); layerIt != soundToLayer.end())
+                        _realChannel.FadeOutLayer(layerIt->second, _switchContainer->GetFaderOut(item.m_id)->GetDuration());
                 }
 
                 // The new voices start together with the largest fade-in duration among them.
@@ -792,6 +1003,54 @@ namespace SparkyStudios::Audio::Amplitude
         return _roomGains.contains(room) ? _roomGains.at(room) : 0.0f;
     }
 
+    void ChannelInternalState::FillScene(LayerScene& scene) const
+    {
+        scene.location = GetLocation();
+        scene.entity.CopyFrom(_entity.Valid() ? _entity.GetState() : nullptr);
+        scene.listener.CopyFrom(_activeListener.Valid() ? _activeListener.GetState() : nullptr);
+
+        scene.roomCount = 0;
+        const auto addRoom = [this, &scene](const Room& room) -> AmUInt32
+        {
+            if (!room.Valid())
+                return LayerScene::kNoRoom;
+
+            for (AmUInt32 i = 0; i < scene.roomCount; ++i)
+                if (scene.rooms[i].state.GetId() == room.GetId())
+                    return i;
+
+            if (scene.roomCount == scene.rooms.size())
+                scene.rooms.emplace_back();
+
+            LayerScene::SceneRoom& copy = scene.rooms[scene.roomCount];
+            copy.state.CopyFrom(room.GetState());
+            copy.gain = GetRoomGain(room.GetId());
+            return scene.roomCount++;
+        };
+
+        scene.channelRoom = addRoom(_room);
+
+        const AmUInt32 entityRoom = _entity.Valid() ? addRoom(_entity.GetRoom()) : LayerScene::kNoRoom;
+        if (entityRoom != LayerScene::kNoRoom)
+            scene.entity.SetRoom(Room(&scene.rooms[entityRoom].state));
+
+        {
+            const std::lock_guard<std::mutex> lock(_instanceSnapshotState.publishedMutex);
+            scene.instances = _instanceSnapshotState.published;
+        }
+
+        scene.instanceRooms.clear();
+        for (const ChannelInstanceData& instance : scene.instances->instances)
+            scene.instanceRooms.push_back(addRoom(instance.room));
+    }
+
+    void ChannelInternalState::PublishScene()
+    {
+        // Held so that no instance pipeline is attached or detached meanwhile.
+        const std::lock_guard<std::recursive_mutex> lock(_instanceSnapshotState.mutex);
+        _realChannel.PublishScene();
+    }
+
     void ChannelInternalState::On(const eChannelEvent event, ChannelEventCallback callback, void* userData)
     {
         if (!IsAlive())
@@ -811,7 +1070,9 @@ namespace SparkyStudios::Audio::Amplitude
         if (_eventsMap[event] == nullptr)
             _eventsMap[event] = ampoolshared(eMemoryPoolKind_Engine, ChannelEventListener);
 
-        _eventsMap[event]->Call(this);
+        // Held: a callback may call Play(), which can take this very channel and reset it.
+        const std::shared_ptr<ChannelEventListener> listener = _eventsMap[event];
+        listener->Call(this);
     }
 
     void ChannelInternalState::UpdateState()
@@ -853,13 +1114,15 @@ namespace SparkyStudios::Audio::Amplitude
             }
             else if (IsReal())
             {
-                if (!_realChannel.Playing())
+                if (!_realChannel.Playing() && (_channelState == eChannelPlaybackState_FadingOut || !WaitsForSwitch()))
                     SettleStopped();
             }
             else if (!_virtualCursor.IsAnchored())
             {
-                // A collection's or switch container's position spans several sounds: a virtual one stops at once.
-                SettleStopped();
+                // A collection's or switch container's position spans several sounds: a virtual one stops at once, unless it
+                // just started and has not competed for a real channel yet.
+                if (!_awaitsRealChannel)
+                    SettleStopped();
             }
             else if (_virtualCursor.HasEnded(_engine->GetMixer()->GetAudioClock()))
             {
@@ -878,8 +1141,10 @@ namespace SparkyStudios::Audio::Amplitude
 
     void ChannelInternalState::HaltInternal()
     {
-        // An immediate stop overrides a scheduled one.
+        // An immediate stop overrides a scheduled one, and a start that has not happened yet.
         _hasScheduledCommand = false;
+        _startExpected = false;
+        _awaitsRealChannel = false;
 
         if (!Valid())
         {
@@ -917,6 +1182,13 @@ namespace SparkyStudios::Audio::Amplitude
         return _channelState == eChannelPlaybackState_FadingOut && _targetFadeOutState == eChannelPlaybackState_Stopped;
     }
 
+    bool ChannelInternalState::WaitsForSwitch() const
+    {
+        return _switchContainer != nullptr && _playingSwitchContainerStateId != kAmInvalidObjectId &&
+            _switchContainer->GetDefinition()->update_behavior() == SwitchContainerUpdateBehavior_UpdateOnChange &&
+            _switchContainer->GetSoundObjects(_playingSwitchContainerStateId).empty();
+    }
+
     void ChannelInternalState::SettleStopped()
     {
         _channelState = eChannelPlaybackState_Stopped;
@@ -938,8 +1210,11 @@ namespace SparkyStudios::Audio::Amplitude
 
     void ChannelInternalState::OnVoiceFadedOut(AmUInt32 mixerLayerId, eVoiceFadeTarget target, AmUInt64 frame, AmUInt64 sourcePosition)
     {
+        // A layer already on its way out (a switch change, a steal) says nothing about the channel's own commands.
+        const bool departing = _realChannel.IsLayerStopping(mixerLayerId);
+
         // The voice finished the fade of a scheduled command before the frame update noticed the clock got there.
-        if (_hasScheduledCommand &&
+        if (_hasScheduledCommand && !departing &&
             ((target == eVoiceFadeTarget::Stopped && _scheduledTarget == eChannelPlaybackState_Stopped) ||
              (target == eVoiceFadeTarget::Paused && _scheduledTarget == eChannelPlaybackState_Paused)))
             ActivateScheduledCommand();
@@ -953,7 +1228,7 @@ namespace SparkyStudios::Audio::Amplitude
 
         case eVoiceFadeTarget::Stopped:
             // The layer is forgotten on its Finished event; UpdateState() stops the channel when none is left.
-            if (_stopEventPending)
+            if (_stopEventPending && !departing)
             {
                 _stopEventPending = false;
                 TriggerStopOnce();
@@ -979,16 +1254,16 @@ namespace SparkyStudios::Audio::Amplitude
     void ChannelInternalState::TriggerOnNextFrame(eChannelEvent event)
     {
         const AmUInt64 stateId = _channelStateId;
-        ++_pendingEventCount;
+        _pendingEvents.push_back(event);
         const bool queued = _engine->OnNextFrame(
             [this, stateId, event](AmTime)
             {
-                // The channel may have been reused in between (Reset() already zeroed the pending count then).
+                // The channel may have been reused in between (Reset() already cleared the pending events then).
                 if (_channelStateId != stateId)
                     return;
 
-                if (_pendingEventCount > 0)
-                    --_pendingEventCount;
+                if (const auto it = std::ranges::find(_pendingEvents, event); it != _pendingEvents.end())
+                    _pendingEvents.erase(it);
 
                 Trigger(event);
             });
@@ -996,19 +1271,53 @@ namespace SparkyStudios::Audio::Amplitude
         // The engine's callback queue is full: the event waits on the channel and fires from EraseFinishedSounds().
         if (!queued)
         {
-            --_pendingEventCount;
+            _pendingEvents.pop_back();
             _deferredEvents |= 1U << static_cast<AmUInt32>(event);
         }
     }
 
-    void ChannelInternalState::DrainDeferredEvents()
+    void ChannelInternalState::Evict(std::vector<OwedChannelEvent>& owedEvents)
     {
-        const AmUInt32 events = _deferredEvents;
-        _deferredEvents = 0;
+        Halt();
+
+        // A sound that had nothing playing yet is not halted by Halt(), and still owes its Stop.
+        if (!Stopped())
+            SettleStopped();
+
+        const auto owe = [this, &owedEvents](eChannelEvent event)
+        {
+            if (const auto it = _eventsMap.find(event); it != _eventsMap.end() && it->second != nullptr)
+                owedEvents.push_back(it->second);
+        };
+
+        for (const eChannelEvent event : _pendingEvents)
+            owe(event);
 
         for (AmUInt32 event = 0; event <= static_cast<AmUInt32>(eChannelEvent_Loop); ++event)
-            if ((events & (1U << event)) != 0)
-                Trigger(static_cast<eChannelEvent>(event));
+            if ((_deferredEvents & (1U << event)) != 0)
+                owe(static_cast<eChannelEvent>(event));
+
+        Remove();
+        Reset();
+    }
+
+    void ChannelInternalState::DrainDeferredEvents()
+    {
+        const AmUInt64 stateId = _channelStateId;
+
+        for (AmUInt32 event = 0; event <= static_cast<AmUInt32>(eChannelEvent_Loop); ++event)
+        {
+            const AmUInt32 bit = 1U << event;
+            if ((_deferredEvents & bit) == 0)
+                continue;
+
+            _deferredEvents &= ~bit;
+            Trigger(static_cast<eChannelEvent>(event));
+
+            // The callback gave this channel to another sound: Evict() took care of the events left.
+            if (_channelStateId != stateId)
+                return;
+        }
     }
 
     bool ChannelInternalState::PlaySwitchContainerStateUpdate(
@@ -1030,7 +1339,8 @@ namespace SparkyStudios::Audio::Amplitude
             SoundImpl* sound;
             std::span<const AmTagID> collectionTags;
 
-            if (Collection* collection = _engine->GetCollectionHandle(item.m_id); collection != nullptr)
+            auto* collection = static_cast<CollectionImpl*>(_engine->GetCollectionHandle(item.m_id));
+            if (collection != nullptr)
             {
                 collectionTags = collection->GetTags();
                 sound = _entity.Valid() ? static_cast<SoundImpl*>(collection->SelectFromEntity(_entity, _realChannel._playedSounds))
@@ -1044,6 +1354,9 @@ namespace SparkyStudios::Audio::Amplitude
             if (!sound)
             {
                 amLogError("Unable to find a sound object with id: " AM_ID_CHAR_FMT, item.m_id);
+                for (SoundInstance* instance : instances)
+                    SoundImpl::DestroyInstance(instance);
+
                 return false;
             }
 
@@ -1062,14 +1375,22 @@ namespace SparkyStudios::Audio::Amplitude
             settings.m_effectID = definition->effect();
             settings.m_tags = UnionTags({ sound->GetTags(), collectionTags, _switchContainer->GetTags() });
 
+            if (collection != nullptr)
+            {
+                const SoundInstanceSettings& entry = collection->GetSoundSettings(sound->GetId());
+                settings.m_collectionGain = entry.m_gain;
+                settings.m_collectionPitch = entry.m_pitch;
+            }
+
             instances.push_back(ampoolnew(
                 eMemoryPoolKind_Amplimix, SoundInstance, sound, settings, static_cast<const EffectImpl*>(_switchContainer->GetEffect())));
         }
 
-        RealChannelPlayOptions options;
-        options.fadeIn = fadeIn;
-        options.startFrame = _scheduledStartFrame;
-        _scheduledStartFrame = kVoiceAsap;
+        if (instances.empty())
+            return false;
+
+        RealChannelPlayOptions options = TakeStartOptions();
+        options.fadeIn = AM_MAX(options.fadeIn, fadeIn);
 
         // On failure the layers that already started own (and delete) their instances: destroy only the others.
         std::vector<SoundInstance*> owned;
@@ -1098,9 +1419,10 @@ namespace SparkyStudios::Audio::Amplitude
             _playingSwitchContainerStateId = stateId != kAmInvalidObjectId ? stateId : definition->default_switch_state();
             const std::vector<SwitchContainerItem>& items = _switchContainer->GetSoundObjects(_playingSwitchContainerStateId);
 
-            return PlaySwitchContainerStateUpdate({}, items);
+            return WaitsForSwitch() || PlaySwitchContainerStateUpdate({}, items);
         }
 
+        _awaitsRealChannel = true;
         return true;
     }
 
@@ -1110,36 +1432,66 @@ namespace SparkyStudios::Audio::Amplitude
 
         const CollectionDefinition* definition = _collection->GetDefinition();
 
-        SoundImpl* sound = _entity.Valid() ? static_cast<SoundImpl*>(_collection->SelectFromEntity(_entity, _realChannel._playedSounds))
-                                           : static_cast<SoundImpl*>(_collection->SelectFromWorld(_realChannel._playedSounds));
-
         _faderName = definition->fader()->str();
 
         if (_channelState != eChannelPlaybackState_FadingIn && _channelState != eChannelPlaybackState_FadingOut)
             _channelState = eChannelPlaybackState_Playing;
 
-        RealChannelPlayOptions options;
-        options.startFrame = _scheduledStartFrame;
-        _scheduledStartFrame = kVoiceAsap;
-
-        // A virtual channel has nothing to attach an instance to: creating one would leak it.
+        // The sound is selected once there is a real channel to play it on.
         if (!IsReal())
-            return true;
-
-        if (sound == nullptr)
         {
-            amLogWarning("Collection %s did not select any sound to play.", definition->name()->c_str());
-            return false;
+            _awaitsRealChannel = true;
+            return true;
         }
 
-        // The sound plays with its own settings; the collection adds its tags to the effective ones.
-        SoundInstance* instance = sound->CreateInstance(UnionTags({ sound->GetTags(), _collection->GetTags() }));
+        const RealChannelPlayOptions options = TakeStartOptions();
 
-        const bool success = _realChannel.Play(instance, kAmInvalidObjectId, options);
-        if (!success)
+        while (true)
+        {
+            SoundImpl* sound = _entity.Valid() ? static_cast<SoundImpl*>(_collection->SelectFromEntity(_entity, _realChannel._playedSounds))
+                                               : static_cast<SoundImpl*>(_collection->SelectFromWorld(_realChannel._playedSounds));
+
+            if (sound == nullptr)
+            {
+                amLogWarning("Collection %s did not select any sound to play.", definition->name()->c_str());
+                return false;
+            }
+
+            SoundInstance* instance = sound->CreateInstance(_collection);
+
+            if (_realChannel.Play(instance, kAmInvalidObjectId, options))
+                return true;
+
             SoundImpl::DestroyInstance(instance);
 
-        return success;
+            // A sound that cannot start does not take the rest of a PlayAll collection with it.
+            _realChannel.MarkAsPlayed(sound);
+            if (definition->play_mode() != CollectionPlayMode_PlayAll || _realChannel.AllSoundsHasPlayed())
+                return false;
+        }
+    }
+
+    bool ChannelInternalState::PrepareNextSound(AmUInt32 endedMixerLayerId)
+    {
+        // The sound may end inside the fade of a scheduled command, before the frame update noticed the clock got there.
+        if (_hasScheduledCommand && _engine->GetAudioClock() >= _scheduledCommandFrame)
+            ActivateScheduledCommand();
+
+        const bool pausing = _channelState == eChannelPlaybackState_FadingOut && _targetFadeOutState == eChannelPlaybackState_Paused;
+        if (!pausing && !Paused())
+            return !Stopped() && !IsFadingOutToStopped();
+
+        // Resuming starts the next sound. The voice of this one may be paused on its last samples: it has to go now.
+        _realChannel.StopMixerLayer(endedMixerLayerId);
+        _startExpected = true;
+
+        if (pausing)
+        {
+            _channelState = eChannelPlaybackState_Paused;
+            TriggerOnNextFrame(eChannelEvent_Pause);
+        }
+
+        return false;
     }
 
     bool ChannelInternalState::PlaySound()
@@ -1157,19 +1509,16 @@ namespace SparkyStudios::Audio::Amplitude
             // A sound that starts virtual still has to end on time: anchor its cursor at its start, now.
             // A scheduled start is not heard before its frame.
             AmUInt64 clock = _engine->GetMixer()->GetAudioClock();
-            if (_scheduledStartFrame != kVoiceAsap)
-                clock = AM_MAX(clock, _scheduledStartFrame);
+            if (const AmUInt64 startFrame = std::exchange(_scheduledStartFrame, kVoiceAsap); startFrame != kVoiceAsap)
+                clock = AM_MAX(clock, startFrame);
 
-            _scheduledStartFrame = kVoiceAsap;
             AnchorVirtualCursor(0, clock);
             return true;
         }
 
         SoundInstance* instance = _sound->CreateInstance();
 
-        RealChannelPlayOptions options;
-        options.startFrame = _scheduledStartFrame;
-        _scheduledStartFrame = kVoiceAsap;
+        const RealChannelPlayOptions options = TakeStartOptions();
 
         const bool success = _realChannel.Play(instance, kAmInvalidObjectId, options);
         if (!success)
@@ -1219,7 +1568,7 @@ namespace SparkyStudios::Audio::Amplitude
             ChannelInstanceInternalState& instance = _instances.front();
             instance.instance_node.remove();
             instance.Invalidate();
-            ampooldelete(eMemoryPoolKind_Engine, ChannelInstanceInternalState, &instance);
+            _spareInstances.emplace_back(&instance);
         }
 
         _instancesMap.clear();
@@ -1238,7 +1587,18 @@ namespace SparkyStudios::Audio::Amplitude
             return nullptr;
         }
 
-        auto* instance = ampoolnew(eMemoryPoolKind_Engine, ChannelInstanceInternalState, this);
+        ChannelInstanceInternalState* instance = nullptr;
+        if (_spareInstances.empty())
+        {
+            instance = ampoolnew(eMemoryPoolKind_Engine, ChannelInstanceInternalState, this);
+        }
+        else
+        {
+            instance = _spareInstances.back().release();
+            _spareInstances.pop_back();
+            instance->Reset();
+        }
+
         instance->SetId(_nextInstanceId++);
         instance->SetGeneration(gChannelInstanceGeneration.fetch_add(1, std::memory_order_relaxed));
 
@@ -1271,7 +1631,7 @@ namespace SparkyStudios::Audio::Amplitude
         _instancesMap.erase(it);
 
         instance->Invalidate();
-        ampooldelete(eMemoryPoolKind_Engine, ChannelInstanceInternalState, instance);
+        _spareInstances.emplace_back(instance);
 
         PublishInstanceSnapshot();
     }
@@ -1336,13 +1696,13 @@ namespace SparkyStudios::Audio::Amplitude
             }
         }
 
-        // Rebuild the publisher's private buffer from the authoritative state. The audio thread cannot be holding it.
-        ChannelInstanceSnapshot& snapshot = _instanceSnapshotState.buffers.Write();
+        // A new snapshot each time: the audio thread may still be reading the previous ones.
+        const auto published = ampoolshared(eMemoryPoolKind_Engine, ChannelInstanceSnapshot);
+        ChannelInstanceSnapshot& snapshot = *published;
         snapshot.instancingEnabled = _instancingEnabled;
         snapshot.instancingMode = _instancingMode;
         snapshot.cursorSlots = _instanceSnapshotState.cursors.get();
 
-        snapshot.instances.clear();
         snapshot.instances.reserve(_instancesMap.size());
         for (const auto& instance : _instances)
         {
@@ -1382,9 +1742,10 @@ namespace SparkyStudios::Audio::Amplitude
             }
         }
 
-        // Keep a copy for the game thread, then hand the snapshot over to the audio thread.
-        _instanceSnapshotState.published = snapshot;
-        _instanceSnapshotState.buffers.Publish();
+        {
+            const std::lock_guard<std::mutex> lock(_instanceSnapshotState.publishedMutex);
+            _instanceSnapshotState.published = published;
+        }
 
         // Keep per-instance mixer pipelines in step with the published instances (game thread). Blended mode
         // and disabled instancing use the shared layer pipeline, so they sync with an empty list.
@@ -1392,7 +1753,7 @@ namespace SparkyStudios::Audio::Amplitude
         {
             static const std::vector<ChannelInstanceData> kNoInstances;
             const bool separate = _instancingEnabled && _instancingMode == eChannelInstanceMode_Separate;
-            _realChannel.SyncInstancePipelines(separate ? _instanceSnapshotState.published.instances : kNoInstances);
+            _realChannel.SyncInstancePipelines(separate ? snapshot.instances : kNoInstances);
         }
     }
 
@@ -1400,28 +1761,28 @@ namespace SparkyStudios::Audio::Amplitude
     {
         const std::lock_guard<std::recursive_mutex> lock(_instanceSnapshotState.mutex);
 
-        return _instanceSnapshotState.published.instances;
+        return _instanceSnapshotState.published->instances;
     }
 
     bool ChannelInternalState::GetPublishedInstancingEnabled() const
     {
         const std::lock_guard<std::recursive_mutex> lock(_instanceSnapshotState.mutex);
 
-        return _instanceSnapshotState.published.instancingEnabled;
+        return _instanceSnapshotState.published->instancingEnabled;
     }
 
     eChannelInstanceMode ChannelInternalState::GetPublishedInstancingMode() const
     {
         const std::lock_guard<std::recursive_mutex> lock(_instanceSnapshotState.mutex);
 
-        return _instanceSnapshotState.published.instancingMode;
+        return _instanceSnapshotState.published->instancingMode;
     }
 
     ChannelInstanceSnapshot ChannelInternalState::GetPublishedSnapshot() const
     {
         const std::lock_guard<std::recursive_mutex> lock(_instanceSnapshotState.mutex);
 
-        return _instanceSnapshotState.published;
+        return *_instanceSnapshotState.published;
     }
 
     std::unique_lock<std::recursive_mutex> ChannelInternalState::LockInstances() const

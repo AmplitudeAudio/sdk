@@ -47,6 +47,9 @@ table RtpcDefinition {
 
   /// The fade transition settings of the RTPC.
   fade_settings:RtpcFadingSettings;
+
+  /// Written by the compiler. Do not set it in the source of the asset.
+  header:DataHeader;
 }
 
 root_type RtpcDefinition;

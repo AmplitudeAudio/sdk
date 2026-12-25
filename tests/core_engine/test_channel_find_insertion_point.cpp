@@ -38,15 +38,15 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
             ChannelInternalState c10;
             c10.SetSound(soundImpl);
-            c10.SetGain(1.0f); // priority 1.0
+            c10.SetGain(1.0f); // audibility 1.0
 
             ChannelInternalState c8;
             c8.SetSound(soundImpl);
-            c8.SetGain(0.8f); // priority 0.8
+            c8.SetGain(0.8f); // audibility 0.8
 
             ChannelInternalState c5;
             c5.SetSound(soundImpl);
-            c5.SetGain(0.5f); // priority 0.5
+            c5.SetGain(0.5f); // audibility 0.5
 
             list.push_back(c10);
             list.push_back(c8);
@@ -54,28 +54,32 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
             // 1. Higher than all existing sounds (1.2 > 1.0):
             // Should return list.begin() so insert_before puts it at the front.
-            auto itHigh = FindInsertionPoint(&list, 1.2f);
+            auto itHigh = FindInsertionPoint(&list, { 1.0f, 1.2f });
             AM_EXPECT(itHigh == list.begin());
 
-            // 2. Intermediate priority (0.7 is between 0.8 and 0.5):
+            // 2. Same priority, intermediate audibility (0.7 is between 0.8 and 0.5):
             // Should return iterator pointing to c5 so insert_before puts it before c5.
-            auto itMid = FindInsertionPoint(&list, 0.7f);
+            auto itMid = FindInsertionPoint(&list, { 1.0f, 0.7f });
             AM_EXPECT(&*itMid == &c5);
 
             // 3. Equal to an incumbent (0.8 == c8):
             // Incumbent protection: new 0.8 should be placed AFTER c8, so insert_before c5.
-            auto itEqualIncumbent = FindInsertionPoint(&list, 0.8f);
+            auto itEqualIncumbent = FindInsertionPoint(&list, { 1.0f, 0.8f });
             AM_EXPECT(&*itEqualIncumbent == &c5);
 
             // 4. Equal to lowest sound (0.5 == c5):
             // Incumbent protection: new 0.5 should be placed AFTER c5, returning list.end().
-            auto itEqualLowest = FindInsertionPoint(&list, 0.5f);
+            auto itEqualLowest = FindInsertionPoint(&list, { 1.0f, 0.5f });
             AM_EXPECT(itEqualLowest == list.end());
 
             // 5. Strictly lower than all sounds (0.2 < 0.5):
             // Should return list.end().
-            auto itLow = FindInsertionPoint(&list, 0.2f);
+            auto itLow = FindInsertionPoint(&list, { 1.0f, 0.2f });
             AM_EXPECT(itLow == list.end());
+
+            // 6. The priority comes first, however quiet or loud the sounds are.
+            AM_EXPECT(FindInsertionPoint(&list, { 1.1f, 0.0f }) == list.begin());
+            AM_EXPECT(FindInsertionPoint(&list, { 0.9f, 100.0f }) == list.end());
 
             while (!list.empty())
                 list.pop_front();

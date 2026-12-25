@@ -198,11 +198,12 @@ void Allocator::PoolBucket::Create(size_t elementSize)
 
 Allocator::Allocator(GenericAllocator::TInstance allocator)
     : bucketsCount(0)
-    , bucketSizeInBytes(0)
+    , bucketSizeInBytes(1) // FindBucket() divides by it, even without buckets
     , pBufferEnd(nullptr)
     , pBuffer(nullptr, GenericAllocator::Deleter(allocator))
     , gAllocator(allocator)
 {
+    bucketsDataBegin.fill(nullptr);
 }
 
 // Return the next power of 2 higher than the input
@@ -235,7 +236,7 @@ void Allocator::Init(uint32_t _bucketsCount, size_t _bucketSizeInBytes)
         // already initialized
         return;
     }
-    SM_ASSERT(_bucketsCount > 0 && _bucketsCount <= SMM_MAX_BUCKET_COUNT);
+    SM_ASSERT(_bucketsCount <= SMM_MAX_BUCKET_COUNT);
 
     if (_bucketsCount == 0)
     {

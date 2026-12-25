@@ -46,6 +46,43 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
     /// Engine name of the RTPC the glide sound's pitch curve follows.
     constexpr const char* kGlideRtpcName = "fidelity_pitch";
 
+    /// Engine names of two short, distinct 2D tones (on the buses "duck_hard" and "duck_soft"), and of the play-all collection
+    /// that plays the first, then the second.
+    constexpr const char* kFirstToneName = "fidelity.tone_a";
+    constexpr const char* kSecondToneName = "fidelity.tone_b";
+    constexpr const char* kPlayAllCollectionName = "fidelity.play_all";
+
+    /// Same as the play-all collection, with a sound that cannot start (3 channels) between the two tones.
+    constexpr const char* kPlayAllWithBrokenSoundName = "fidelity.play_all_broken";
+
+    /// Same as the play-all collection, with the first tone only, whose entry has its own gain and pitch.
+    constexpr const char* kCollectionEntryName = "fidelity.collection_entry";
+    constexpr double kCollectionEntryGain = 0.25;
+    constexpr double kCollectionEntryPitch = 2.0;
+
+    /// Engine name of the first tone played three times in a row.
+    constexpr const char* kLoopedToneName = "fidelity.tone_looped";
+
+    /// Length of each of the two tones, in seconds.
+    constexpr double kToneSeconds = 0.25;
+
+    /// Engine name of a 2D switch container that follows its switch: a 997 Hz loop for each of its two states.
+    constexpr const char* kSwitchContainerName = "fidelity.switch_container";
+    /// Same container, with the first tone, not looped, for its first state.
+    constexpr const char* kOneShotSwitchContainerName = "fidelity.switch_container_one_shot";
+    /// Same container, with the first tone and the looped one, which lasts longer, both for its first state.
+    constexpr const char* kLayeredSwitchContainerName = "fidelity.switch_container_layered";
+    /// Same container, with kCollectionEntryName for its first state.
+    constexpr const char* kCollectionSwitchContainerName = "fidelity.switch_container_collection";
+    constexpr const char* kSwitchName = "fidelity.switch";
+    constexpr const char* kFirstSwitchStateName = "first";
+    constexpr const char* kSecondSwitchStateName = "second";
+
+    /// Engine names of short 2D tones in every multichannel layout.
+    constexpr const char* kQuadToneName = "fidelity.tone_quad";
+    constexpr const char* kSurround51ToneName = "fidelity.tone_surround51";
+    constexpr const char* kSurround71ToneName = "fidelity.tone_surround71";
+
     /**
      * @brief Where the generated project (JSON sources) and the compiled assets (with stimulus WAVs) live.
      */

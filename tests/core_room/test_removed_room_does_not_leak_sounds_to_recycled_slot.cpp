@@ -41,8 +41,8 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(entity.Valid());
             entity.SetLocation({ 0.0f, 0.0f, 0.0f });
 
-            Channel channel = amEngine->Play(amEngine->GetCollectionHandle("grass_footsteps"), entity);
-            amEngine->WaitUntilFrames(2);
+            Channel channel = amEngine->Play(amEngine->GetSoundHandle("test_sound_09"), entity);
+            AdvanceFrames(2);
             AM_EXPECT(channel.Valid());
             AM_EXPECT(channel.GetRoom().Valid());
             AM_EXPECT_EQ(channel.GetRoom().GetId(), room.GetId());

@@ -38,42 +38,52 @@ namespace SparkyStudios::Audio::Amplitude
 
     AmBusID Bus::GetId() const
     {
-        return _state->GetId();
+        return Valid() ? _state->GetId() : kAmInvalidObjectId;
     }
 
     const std::string& Bus::GetName() const
     {
-        return _state->GetName();
+        static const std::string kDefault;
+        return Valid() ? _state->GetName() : kDefault;
     }
 
     void Bus::SetGain(AmReal32 gain) const
     {
-        return _state->SetUserGain(gain);
+        if (!Valid())
+            return;
+
+        _state->SetUserGain(gain);
     }
 
     AmReal32 Bus::GetGain() const
     {
-        return _state->GetUserGain();
+        return Valid() ? _state->GetUserGain() : 0.0f;
     }
 
     void Bus::FadeTo(AmReal32 gain, AmTime duration) const
     {
+        if (!Valid())
+            return;
+
         _state->FadeTo(gain, duration);
     }
 
     AmReal32 Bus::GetFinalGain() const
     {
-        return _state->GetGain();
+        return Valid() ? _state->GetGain() : 0.0f;
     }
 
     void Bus::SetMute(bool mute) const
     {
+        if (!Valid())
+            return;
+
         _state->SetMute(mute);
     }
 
     bool Bus::IsMuted() const
     {
-        return _state->IsMute();
+        return Valid() && _state->IsMute();
     }
 
     BusInternalState* Bus::GetState() const

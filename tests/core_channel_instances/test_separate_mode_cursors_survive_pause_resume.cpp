@@ -36,7 +36,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             SoundHandle sound = amEngine->GetSoundHandle("test_sound_07");
 
             Channel channel = amEngine->Play(sound);
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
             AM_EXPECT(channel.Valid());
             if (!channel.Valid())
                 return;
@@ -63,7 +63,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             const AmUInt64 cursorBeforePause = instance.GetState()->GetCursor();
 
             channel.Pause();
-            amEngine->WaitUntilFrames(3);
+            AdvanceFrames(3);
 
             channel.Resume();
 

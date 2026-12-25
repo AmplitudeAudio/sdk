@@ -50,6 +50,9 @@ namespace SparkyStudios::Audio::Amplitude
         AmUInt64 startPosition = 0; ///< First source frame heard; forwarded to VoiceStartOptions::startPosition.
         AmUInt64 startPositionClock = kVoiceAsap; ///< Audio-clock frame startPosition was heard at, if any.
         AmUInt64 startFrame = kVoiceAsap;
+        eVoiceCommandKind commandKind = eVoiceCommandKind::Stop; ///< Stop or Pause, given to the voice for commandFrame.
+        AmUInt64 commandFrame = kVoiceAsap; ///< Audio-clock frame of the command; kVoiceAsap when there is none.
+        AmTime commandFade = 0.0; ///< Milliseconds.
     };
 
     /**
@@ -195,6 +198,27 @@ namespace SparkyStudios::Audio::Amplitude
         [[nodiscard]] AmUInt64 GetRequestedStartFrame(AmUInt32 mixerLayerId) const;
 
         /**
+         * @brief Whether a layer is fading out on its own, after a halt, a steal or a switch change.
+         *
+         * @param[in] mixerLayerId The mixer layer id.
+         */
+        [[nodiscard]] bool IsLayerStopping(AmUInt32 mixerLayerId) const;
+
+        /**
+         * @brief Checks if the channel has a layer other than the given one, which is not on its way out.
+         *
+         * @param[in] mixerLayerId The mixer layer to ignore.
+         */
+        [[nodiscard]] bool HasOtherLayer(AmUInt32 mixerLayerId) const;
+
+        /**
+         * @brief Stops a single layer with the shortest fade.
+         *
+         * @param[in] mixerLayerId The mixer layer id.
+         */
+        void StopMixerLayer(AmUInt32 mixerLayerId);
+
+        /**
          * @brief Get the current playback position.
          *
          * @return The current playback position in milliseconds.
@@ -312,6 +336,11 @@ namespace SparkyStudios::Audio::Amplitude
          * game engine.
          */
         void SetOcclusion(AmReal32 occlusion);
+
+        /**
+         * @brief Hands the current scene of the parent channel to every mixer layer (game thread, once per frame).
+         */
+        void PublishScene();
 
         /**
          * @brief Keeps every playing layer's per-instance pipelines in step with @p instances (game thread).

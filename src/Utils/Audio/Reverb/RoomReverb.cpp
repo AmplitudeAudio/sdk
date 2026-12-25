@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <Utils/Audio/Reverb/RoomDecay.h>
 #include <Utils/Audio/Reverb/RoomReverb.h>
 
 namespace SparkyStudios::Audio::Amplitude::Internal
@@ -50,10 +51,14 @@ namespace SparkyStudios::Audio::Amplitude::Internal
         SetAllPassWeights(passGains, kNumPass);
     }
 
-    void RoomReverb::SetRoomSize(AmReal32 roomSize)
+    void RoomReverb::SetReverbTime(AmReal32 reverbTime)
     {
-        roomSize = AM_CLAMP(roomSize, 0.0f, 1.0f);
-        SetCombWeightsAll((roomSize * 0.28f) + 0.70f);
+        if (_reverbTime == reverbTime)
+            return;
+
+        _reverbTime = reverbTime;
+        for (AmUInt32 i = 0; i < kNumFilters; ++i)
+            _combGainWeight[i] = GetDecayGain(_feedBackComb[i] / static_cast<AmReal32>(_sampleRate), reverbTime);
     }
 
     void RoomReverb::SetRoomAbsorption(AmReal32 roomAbsorption)
@@ -64,10 +69,10 @@ namespace SparkyStudios::Audio::Amplitude::Internal
 
     void RoomReverb::Process(AmReal32 x, AmReal32& l, AmReal32& r)
     {
-        AmReal32 l1 = ParallelComb(x, 0, 8) - (8.0f * x);
+        AmReal32 l1 = ParallelLowPassComb(x, 0, 8) - (8.0f * x);
         l = SerialAllPass(l1, 0, 4);
 
-        AmReal32 r1 = ParallelComb(x, 8, 8) - (8.0f * x);
+        AmReal32 r1 = ParallelLowPassComb(x, 8, 8) - (8.0f * x);
         r = SerialAllPass(r1, 4, 4);
     }
 

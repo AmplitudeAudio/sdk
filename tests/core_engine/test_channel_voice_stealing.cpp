@@ -37,6 +37,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             PriorityList playingList(&ChannelInternalState::priority_node);
             FreeList realFreeList(&ChannelInternalState::free_node);
             FreeList virtualFreeList(&ChannelInternalState::free_node);
+            std::vector<OwedChannelEvent> owedEvents;
 
             // Populate 3 active channels: 1.0, 0.8, 0.5
             ChannelInternalState c10;
@@ -58,53 +59,58 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             // CASE 1: Free lists are empty, incoming sound has lower priority (0.2).
             // insertionPoint == playingList.end().
             // Must return nullptr without stealing or halting any sound.
-            auto itLow = FindInsertionPoint(&playingList, 0.2f);
+            auto itLow = FindInsertionPoint(&playingList, { 1.0f, 0.2f });
             AM_EXPECT(itLow == playingList.end());
 
             ChannelInternalState* stolenLow = FindFreeChannelInternalState(
-                itLow, &playingList, &realFreeList, &virtualFreeList, false);
+                itLow, &playingList, &realFreeList, &virtualFreeList, false, owedEvents);
             AM_EXPECT(stolenLow == nullptr);
             AM_EXPECT_EQ(playingList.size(), 3);
-            AM_EXPECT_EQ(playingList.back().Priority(), 0.5f);
+            AM_EXPECT_EQ(playingList.back().Priority().audibility, 0.5f);
 
             // CASE 2: Free lists are empty, incoming sound has EQUAL priority to lowest sound (0.5).
             // Incumbent protection: insertionPoint == playingList.end().
             // Must return nullptr without stealing or halting c5.
-            auto itEqual = FindInsertionPoint(&playingList, 0.5f);
+            auto itEqual = FindInsertionPoint(&playingList, { 1.0f, 0.5f });
             AM_EXPECT(itEqual == playingList.end());
 
             ChannelInternalState* stolenEqual = FindFreeChannelInternalState(
-                itEqual, &playingList, &realFreeList, &virtualFreeList, false);
+                itEqual, &playingList, &realFreeList, &virtualFreeList, false, owedEvents);
             AM_EXPECT(stolenEqual == nullptr);
             AM_EXPECT_EQ(playingList.size(), 3);
-            AM_EXPECT_EQ(playingList.back().Priority(), 0.5f);
+            AM_EXPECT_EQ(playingList.back().Priority().audibility, 0.5f);
 
             // CASE 3: Free lists are empty, incoming sound has HIGHER priority than lowest sound (0.7 > 0.5).
             // insertionPoint points to c5.
             // Lowest sound (c5) should be evicted and returned as newChannel.
-            auto itHigher = FindInsertionPoint(&playingList, 0.7f);
+            auto itHigher = FindInsertionPoint(&playingList, { 1.0f, 0.7f });
             AM_EXPECT(&*itHigher == &c5);
 
             ChannelInternalState* stolenHigher = FindFreeChannelInternalState(
-                itHigher, &playingList, &realFreeList, &virtualFreeList, false);
+                itHigher, &playingList, &realFreeList, &virtualFreeList, false, owedEvents);
             AM_EXPECT(stolenHigher != nullptr);
             AM_EXPECT(stolenHigher == &c5);
             // It was at the back and remains at the back since it takes the 0.7 slot
             AM_EXPECT(&playingList.back() == &c5);
 
+            // Nothing is left of the evicted sound.
+            AM_EXPECT(c5.GetSound() == nullptr);
+
             // Update its gain to reflect new sound priority 0.7
+            c5.SetSound(soundImpl);
             c5.SetGain(0.7f);
-            AM_EXPECT_EQ(c5.Priority(), 0.7f);
+            AM_EXPECT_EQ(c5.Priority().audibility, 0.7f);
 
             // CASE 4: Incoming sound priority 0.9 > 0.7 (higher than c8 and c5, lower than c10).
             // insertionPoint points to c8.
             // Lowest sound (c5) is evicted and moved in front of c8!
-            auto itHighest = FindInsertionPoint(&playingList, 0.9f);
+            auto itHighest = FindInsertionPoint(&playingList, { 1.0f, 0.9f });
             AM_EXPECT(&*itHighest == &c8);
 
             ChannelInternalState* stolenRelocated = FindFreeChannelInternalState(
-                itHighest, &playingList, &realFreeList, &virtualFreeList, false);
+                itHighest, &playingList, &realFreeList, &virtualFreeList, false, owedEvents);
             AM_EXPECT(stolenRelocated == &c5);
+            c5.SetSound(soundImpl);
             c5.SetGain(0.9f);
 
             // Check resulting descending order: c10 (1.0), c5 (0.9), c8 (0.8)

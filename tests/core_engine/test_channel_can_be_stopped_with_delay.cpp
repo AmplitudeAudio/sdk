@@ -29,7 +29,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AmVector3 location = { 10.0f, 20.0f, 30.0f };
             AmReal32 userGain = 0.36f;
             Channel channel = amEngine->Play(100, location, userGain);
-            amEngine->WaitUntilFrames(2); // Playing is done in the next frame
+            AdvanceFrames(2); // Playing is done in the next frame
 
             AM_EXPECT(channel.Valid());
             AM_EXPECT(channel.Playing());
@@ -38,7 +38,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             channel.Stop();
             AM_EXPECT_EQ(channel.GetPlaybackState(), eChannelPlaybackState_FadingOut);
             AM_EXPECT_NOT(channel.Playing());
-            amEngine->WaitUntilFrames(kMinFadeDuration);
+            AdvanceFrames(kMinFadeDuration);
             AM_EXPECT_EQ(channel.GetPlaybackState(), eChannelPlaybackState_Stopped);
 
             // Test that resumed stopped channel stays stopped

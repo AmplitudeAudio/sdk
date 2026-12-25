@@ -27,6 +27,7 @@
 #include <xsimd/xsimd.hpp>
 #endif // defined(AM_SIMD_INTRINSICS)
 
+#include <bit>
 #include <cmath>
 
 namespace SparkyStudios::Audio::Amplitude
@@ -70,6 +71,17 @@ namespace SparkyStudios::Audio::Amplitude
 #else
     typedef AmAudioSample simd_batch;
 #endif //  defined(AM_SIMD_INTRINSICS)
+
+    /**
+     * @brief Whether a sample is neither infinite nor NaN.
+     *
+     * Tested on the bits: @c std::isfinite() is optimized out by fast-math builds.
+     */
+    AM_INLINE bool IsFinite(AmReal32 value)
+    {
+        constexpr AmUInt32 kExponentMask = 0x7F800000u;
+        return (std::bit_cast<AmUInt32>(value) & kExponentMask) != kExponentMask;
+    }
 
     AM_INLINE constexpr AmSize GetSimdBlockSize()
     {
@@ -355,7 +367,7 @@ namespace SparkyStudios::Audio::Amplitude
      * @param[in] soundSpeed The speed of sound.
      * @param[in] dopplerFactor The Doppler factor.
      *
-     * @return The computed Doppler factor.
+     * @return The factor to apply to the pitch of the sound, between 0.25 and 4.
      *
      * @ingroup math
      */
@@ -368,20 +380,19 @@ namespace SparkyStudios::Audio::Amplitude
     {
         const AmReal32 deltaLength = Length(locationDelta);
 
-        if (deltaLength == 0.0f)
+        if (deltaLength == 0.0f || dopplerFactor < kEpsilon || soundSpeed < kEpsilon)
             return 1.0f;
-
-        if (dopplerFactor < kEpsilon)
-            return 0.0f;
 
         AmReal32 vss = Dot(sourceVelocity, locationDelta) / deltaLength;
         AmReal32 vls = Dot(listenerVelocity, locationDelta) / deltaLength;
 
-        const AmReal32 maxSpeed = soundSpeed / dopplerFactor;
-        vss = AM_MIN(vss, maxSpeed);
-        vls = AM_MIN(vls, maxSpeed);
+        // Below the speed of sound, where the ratio has no pole and keeps its sign.
+        const AmReal32 maxSpeed = 0.95f * soundSpeed / dopplerFactor;
+        vss = AM_CLAMP(vss, -maxSpeed, maxSpeed);
+        vls = AM_CLAMP(vls, -maxSpeed, maxSpeed);
 
-        return (soundSpeed + vls * dopplerFactor) / (soundSpeed + vss * dopplerFactor);
+        const AmReal32 factor = (soundSpeed + vls * dopplerFactor) / (soundSpeed + vss * dopplerFactor);
+        return AM_CLAMP(factor, 0.25f, 4.0f);
     }
 
     /**

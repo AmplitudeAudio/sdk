@@ -36,6 +36,31 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             const AmReal32 dopplerFactor = ComputeDopplerFactor(Sub(source, listener), source, listener, soundSpeed, 1.0f);
 
             AM_EXPECT(std::abs(dopplerFactor - 0.927166343f) < kEpsilon);
+
+            // One unit away in front of the listener, along the direction both of them move in.
+            constexpr AmVector3 delta = { 0.0f, 1.0f, 0.0f };
+            const auto compute = [&](AmReal32 sourceSpeed, AmReal32 listenerSpeed, AmReal32 factor, AmReal32 speedOfSound = 343.0f)
+            {
+                return ComputeDopplerFactor(delta, { 0.0f, sourceSpeed, 0.0f }, { 0.0f, listenerSpeed, 0.0f }, speedOfSound, factor);
+            };
+
+            AM_EXPECT(std::abs(compute(-34.3f, 0.0f, 1.0f) - 1.0f / 0.9f) < 1e-4f);
+            AM_EXPECT(std::abs(compute(34.3f, 0.0f, 1.0f) - 1.0f / 1.1f) < 1e-4f);
+            AM_EXPECT(std::abs(compute(0.0f, 34.3f, 1.0f) - 1.1f) < 1e-4f);
+            AM_EXPECT(std::abs(compute(-34.3f, 0.0f, 2.0f) - 1.0f / 0.8f) < 1e-4f);
+
+            // Moving together changes nothing, and neither does an effect turned off.
+            AM_EXPECT(std::abs(compute(50.0f, 50.0f, 1.0f) - 1.0f) < 1e-4f);
+            AM_EXPECT_EQ(compute(-34.3f, 0.0f, 0.0f), 1.0f);
+            AM_EXPECT_EQ(compute(-34.3f, 0.0f, 1.0f, 0.0f), 1.0f);
+            AM_EXPECT_EQ(ComputeDopplerFactor(kVector3Zero, source, source, soundSpeed, 1.0f), 1.0f);
+
+            // At the speed of sound and beyond, the pitch stays one that can be played.
+            for (const AmReal32 speed : { 343.0f, -343.0f, 1e6f, -1e6f })
+            {
+                AM_EXPECT(compute(speed, 0.0f, 1.0f) >= 0.25f && compute(speed, 0.0f, 1.0f) <= 4.0f);
+                AM_EXPECT(compute(0.0f, speed, 1.0f) >= 0.25f && compute(0.0f, speed, 1.0f) <= 4.0f);
+            }
         }
     };
 

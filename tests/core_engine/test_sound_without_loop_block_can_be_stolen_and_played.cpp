@@ -41,7 +41,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 scenario, amEngine->GetSoundHandle("test_sound_06"), noLoop,
                 [](AmUInt64 frames)
                 {
-                    amEngine->WaitUntilFrames(frames);
+                    AdvanceFrames(frames);
                 });
 
             AM_EXPECT(ready);

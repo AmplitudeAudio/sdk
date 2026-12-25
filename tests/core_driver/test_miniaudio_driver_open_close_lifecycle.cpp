@@ -28,11 +28,16 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         {
             auto driver = amEngine->GetDriver();
             AM_EXPECT(driver != nullptr);
+            if (driver == nullptr)
+                return;
 
             // Skip MiniAudio-specific tests if the engine fell back to null driver
             // (e.g., in CI environments without audio hardware)
             if (std::string(driver->GetName()) != "miniaudio")
+            {
+                amLogWarning("Skipped: there is no audio device.");
                 return;
+            }
 
             const auto& deviceDesc = driver->GetDeviceDescription();
 

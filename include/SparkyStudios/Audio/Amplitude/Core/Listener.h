@@ -74,6 +74,9 @@ namespace SparkyStudios::Audio::Amplitude
         /**
          * @brief Checks whether this listener has been initialized.
          *
+         * Calling the other methods of a listener that is not valid is safe: setters do nothing, and getters return
+         * default values.
+         *
          * @return @c true if this listener is initialized, @c false otherwise.
          */
         [[nodiscard]] bool Valid() const;
@@ -86,9 +89,9 @@ namespace SparkyStudios::Audio::Amplitude
         [[nodiscard]] AmListenerID GetId() const;
 
         /**
-         * @brief Gets the velocity of this listener.
+         * @brief Gets the velocity of this listener, measured by the engine on each frame.
          *
-         * @return The listener's velocity.
+         * @return The listener's velocity, in units per second.
          */
         [[nodiscard]] const AmVector3& GetVelocity() const;
 
@@ -174,9 +177,11 @@ namespace SparkyStudios::Audio::Amplitude
          *
          * The @c Engine calls this method automatically on each frame to update the internal state of the listener.
          *
+         * @param[in] deltaTime The time elapsed since the last frame, in milliseconds.
+         *
          * @warning This method is for internal usage only.
          */
-        void Update() const;
+        void Update(AmTime deltaTime) const;
 
         /**
          * @brief Returns the internal state of this listener.

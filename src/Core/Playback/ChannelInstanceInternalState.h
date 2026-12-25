@@ -164,10 +164,10 @@ namespace SparkyStudios::Audio::Amplitude
         }
 
         /**
-         * @brief Invalidates this state before it is returned to the memory pool.
+         * @brief Invalidates this state when its instance is removed.
          *
-         * Must be called before deleting the state so that stale handles observe
-         * a mismatched id/generation instead of reading recycled values.
+         * The channel keeps the state and reuses it for its next instances, so that
+         * stale handles read a mismatched id and generation instead of freed memory.
          */
         void Invalidate();
 

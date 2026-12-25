@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <array>
+
 #include <Core/Drivers/MiniAudio/Driver.h>
 #include <Core/Engine.h>
 
@@ -102,55 +104,55 @@ namespace SparkyStudios::Audio::Amplitude
         if (mixer == nullptr)
             return;
 
-        AudioBuffer* pOutputBuffer = nullptr;
-        frameCount = mixer->Mix(&pOutputBuffer, frameCount);
-
-        if (pOutputBuffer == nullptr || frameCount == 0)
-            return;
-
-        Interleave(
-            pOutputBuffer, 0, static_cast<AmReal32*>(pOutput), 0, frameCount,
-            static_cast<AmInt32>(driver->GetDeviceDescription().mRequestedOutputChannels));
+        mixer->MixInterleaved(pOutput, frameCount);
     }
 
     void miniaudio_device_notification(const ma_device_notification* pNotification)
     {
         auto* driver = static_cast<MiniAudioDriver*>(pNotification->pDevice->pUserData);
 
-        driver->m_deviceDescription.mDeviceID = 0; // TODO: Compute a proper device ID
-        driver->m_deviceDescription.mDeviceName = AmString(pNotification->pDevice->playback.name);
-        driver->m_deviceDescription.mDeviceOutputSampleRate = pNotification->pDevice->playback.internalSampleRate;
-        driver->m_deviceDescription.mDeviceOutputChannels =
-            static_cast<PlaybackOutputChannels>(pNotification->pDevice->playback.internalChannels);
-        driver->m_deviceDescription.mDeviceOutputFormat =
-            static_cast<PlaybackOutputFormat>(pNotification->pDevice->playback.internalFormat);
+        DeviceDescription description;
+
+        {
+            const std::lock_guard lock(driver->m_deviceDescriptionMutex);
+
+            DeviceDescription& device = driver->m_deviceDescription;
+            device.mDeviceID = 0; // TODO: Compute a proper device ID
+            device.mDeviceName = AmString(pNotification->pDevice->playback.name);
+            device.mDeviceOutputSampleRate = pNotification->pDevice->playback.internalSampleRate;
+            device.mDeviceOutputChannels = static_cast<PlaybackOutputChannels>(pNotification->pDevice->playback.internalChannels);
+            device.mDeviceOutputFormat = static_cast<PlaybackOutputFormat>(pNotification->pDevice->playback.internalFormat);
+
+            if (pNotification->type == ma_device_notification_type_started)
+                device.mDeviceState = eDeviceState_Started;
+            else if (pNotification->type == ma_device_notification_type_stopped)
+                device.mDeviceState = eDeviceState_Stopped;
+
+            description = device;
+        }
 
         if (auto* mixer = driver->_mixer; mixer != nullptr)
-        {
             mixer->UpdateDevice(
-                driver->m_deviceDescription.mDeviceID, driver->m_deviceDescription.mDeviceName,
-                driver->m_deviceDescription.mDeviceOutputSampleRate, driver->m_deviceDescription.mDeviceOutputChannels,
-                driver->m_deviceDescription.mDeviceOutputFormat);
-        }
+                description.mDeviceID, description.mDeviceName, description.mDeviceOutputSampleRate, description.mDeviceOutputChannels,
+                description.mDeviceOutputFormat);
 
         switch (pNotification->type)
         {
         case ma_device_notification_type_started:
-            driver->m_deviceDescription.mDeviceState = eDeviceState_Started;
-            CallDeviceNotificationCallback(eDeviceNotification_Started, driver->GetDeviceDescription(), driver);
+            CallDeviceNotificationCallback(eDeviceNotification_Started, description, driver);
             break;
         case ma_device_notification_type_stopped:
-            driver->m_deviceDescription.mDeviceState = eDeviceState_Stopped;
-            CallDeviceNotificationCallback(eDeviceNotification_Stopped, driver->GetDeviceDescription(), driver);
+            CallDeviceNotificationCallback(eDeviceNotification_Stopped, description, driver);
             break;
         case ma_device_notification_type_rerouted:
-            CallDeviceNotificationCallback(eDeviceNotification_Rerouted, driver->GetDeviceDescription(), driver);
+            CallDeviceNotificationCallback(eDeviceNotification_Rerouted, description, driver);
             break;
         case ma_device_notification_type_interruption_began:
             amLogDebug("Device interruption began");
             break;
         case ma_device_notification_type_interruption_ended:
             amLogDebug("Device interruption ended");
+            driver->RestartAfterInterruption();
             break;
         case ma_device_notification_type_unlocked:
             amLogDebug("Device unlocked");
@@ -158,17 +160,28 @@ namespace SparkyStudios::Audio::Amplitude
         }
     }
 
+    /// The native format with the most channels. Its fields are 0 when the device accepts anything, or did not say.
+    static auto GetWidestNativeFormat(const ma_device_info& info)
+    {
+        auto widest = info.nativeDataFormats[0];
+        for (ma_uint32 i = 1; i < info.nativeDataFormatCount; ++i)
+            if (info.nativeDataFormats[i].channels > widest.channels)
+                widest = info.nativeDataFormats[i];
+
+        return widest;
+    }
+
     static ma_allocation_callbacks gAllocationCallbacks = { nullptr, ma_malloc, ma_realloc, ma_free };
 
     MiniAudioDriver::MiniAudioDriver()
         : Driver("miniaudio")
         , _initialized(false)
+        , _canRestart(false)
         , _mixer(nullptr)
         , _device()
         , _logCallback()
         , _log()
         , _context()
-        , _devices()
     {}
 
     MiniAudioDriver::~MiniAudioDriver()
@@ -195,9 +208,15 @@ namespace SparkyStudios::Audio::Amplitude
             config.pUserData = this;
             config.threadPriority = ma_thread_priority_realtime;
 
-            if (ma_context_init(nullptr, 0, &config, &_context) != MA_SUCCESS)
+            // Without the null backend of miniaudio: when there is no audio system, the engine moves on to its own null driver.
+            std::array<ma_backend, ma_backend_custom> backends;
+            for (std::size_t i = 0; i < backends.size(); ++i)
+                backends[i] = static_cast<ma_backend>(i);
+
+            if (ma_context_init(backends.data(), static_cast<ma_uint32>(backends.size()), &config, &_context) != MA_SUCCESS)
             {
                 amLogCritical("Failed to initialize miniaudio context");
+                ma_log_uninit(&_log);
                 return false;
             }
 
@@ -208,8 +227,7 @@ namespace SparkyStudios::Audio::Amplitude
                 ma_uint32 native = 0;
                 ma_device_info info;
                 if (ma_context_get_device_info(&_context, ma_device_type_playback, nullptr, &info) == MA_SUCCESS)
-                    for (ma_uint32 i = 0; i < info.nativeDataFormatCount; ++i)
-                        native = AM_MAX(native, info.nativeDataFormats[i].channels);
+                    native = GetWidestNativeFormat(info).channels;
 
                 channels = ChannelLayout::LargestFitting(static_cast<AmUInt16>(native)).GetChannelCount();
             }
@@ -221,6 +239,8 @@ namespace SparkyStudios::Audio::Amplitude
             deviceConfig.noClip = true;
             deviceConfig.noPreSilencedOutputBuffer = false;
             deviceConfig.periodSizeInFrames = device.mOutputBufferSize / channelsCount;
+            // The mixer renders this format, and miniaudio converts it when the device needs another one. Default is unknown
+            // to miniaudio, which then takes the native format of the device.
             deviceConfig.playback.format = ma_format_from_amplitude(device.mRequestedOutputFormat);
             deviceConfig.playback.channels = channelsCount;
             deviceConfig.playback.pChannelMap =
@@ -243,38 +263,66 @@ namespace SparkyStudios::Audio::Amplitude
                 amLogCritical("The miniaudio driver was not initialized successfully.");
 
                 ampoolfree(eMemoryPoolKind_Engine, deviceConfig.playback.pChannelMap);
+                ma_context_uninit(&_context);
+                ma_log_uninit(&_log);
                 return false;
             }
 
-            m_deviceDescription = device;
-            m_deviceDescription.mRequestedOutputChannels = static_cast<PlaybackOutputChannels>(channelsCount);
+            DeviceDescription description = device;
+            description.mRequestedOutputChannels = static_cast<PlaybackOutputChannels>(channelsCount);
+            description.mRequestedOutputFormat = static_cast<PlaybackOutputFormat>(_device.playback.format);
+            description.mDeviceID = 0; // TODO: Compute a proper device ID
+            description.mDeviceName = AmString(_device.playback.name);
+            description.mDeviceOutputSampleRate = _device.playback.internalSampleRate;
+            description.mDeviceOutputChannels = static_cast<PlaybackOutputChannels>(_device.playback.internalChannels);
+            description.mDeviceOutputFormat = static_cast<PlaybackOutputFormat>(_device.playback.internalFormat);
+            description.mDeviceState = eDeviceState_Opened;
+
+            {
+                const std::lock_guard lock(m_deviceDescriptionMutex);
+                m_deviceDescription = description;
+            }
 
             _mixer = amEngine->GetMixer();
 
-            m_deviceDescription.mDeviceID = 0; // TODO: Compute a proper device ID
-            m_deviceDescription.mDeviceName = AmString(_device.playback.name);
-            m_deviceDescription.mDeviceOutputSampleRate = _device.playback.internalSampleRate;
-            m_deviceDescription.mDeviceOutputChannels = static_cast<PlaybackOutputChannels>(_device.playback.internalChannels);
-            m_deviceDescription.mDeviceOutputFormat = static_cast<PlaybackOutputFormat>(_device.playback.internalFormat);
-            m_deviceDescription.mDeviceState = eDeviceState_Opened;
-
-            CallDeviceNotificationCallback(eDeviceNotification_Opened, m_deviceDescription, this);
+            CallDeviceNotificationCallback(eDeviceNotification_Opened, description, this);
 
             _mixer->UpdateDevice(
-                m_deviceDescription.mDeviceID, m_deviceDescription.mDeviceName, m_deviceDescription.mDeviceOutputSampleRate,
-                static_cast<PlaybackOutputChannels>(channelsCount), m_deviceDescription.mDeviceOutputFormat);
+                description.mDeviceID, description.mDeviceName, description.mDeviceOutputSampleRate,
+                static_cast<PlaybackOutputChannels>(channelsCount), description.mDeviceOutputFormat);
 
             ampoolfree(eMemoryPoolKind_Engine, deviceConfig.playback.pChannelMap);
+        }
+
+        // Set before the device starts: from then on, its notifications update the state from another thread.
+        {
+            const std::lock_guard lock(m_deviceDescriptionMutex);
+            m_deviceDescription.mDeviceState = eDeviceState_Started;
         }
 
         if (ma_device_is_started(&_device) == MA_FALSE && ma_device_start(&_device) != MA_SUCCESS)
         {
             amLogCritical("Unable to open the audio device.");
+
+            // The engine moves on to another driver and never closes this one.
+            Close();
             return false;
         }
 
-        m_deviceDescription.mDeviceState = eDeviceState_Started;
+        const std::lock_guard lock(_restartMutex);
+        _canRestart = true;
+
         return true;
+    }
+
+    void MiniAudioDriver::RestartAfterInterruption()
+    {
+        const std::lock_guard lock(_restartMutex);
+        if (!_canRestart)
+            return;
+
+        if (const ma_result result = ma_device_resume_after_interruption(&_device); result != MA_SUCCESS)
+            amLogError("Unable to restart the audio device after an interruption: %s.", ma_result_description(result));
     }
 
     bool MiniAudioDriver::Close()
@@ -285,22 +333,30 @@ namespace SparkyStudios::Audio::Amplitude
             return false;
         }
 
-        if (ma_device_is_started(&_device) == MA_TRUE && ma_device_stop(&_device) != MA_SUCCESS)
         {
-            amLogCritical("Unable to close the audio device.");
-            return false;
+            const std::lock_guard lock(_restartMutex);
+            _canRestart = false;
         }
 
-        _mixer = nullptr;
-
-        m_deviceDescription.mDeviceState = eDeviceState_Closed;
+        // The device is released even so: it must not call the mixer once the engine destroys it.
+        if (ma_device_is_started(&_device) == MA_TRUE && ma_device_stop(&_device) != MA_SUCCESS)
+            amLogError("Unable to stop the audio device before closing it.");
 
         ma_device_uninit(&_device);
 
+        // After the thread of the device is gone: it may still have been notifying the stop.
+        _mixer = nullptr;
+
+        {
+            const std::lock_guard lock(m_deviceDescriptionMutex);
+            m_deviceDescription.mDeviceState = eDeviceState_Closed;
+        }
+
+        // The context can still log while it closes.
+        ma_context_uninit(&_context);
+
         ma_log_unregister_callback(&_log, _logCallback);
         ma_log_uninit(&_log);
-
-        ma_context_uninit(&_context);
 
         _initialized = false;
 
@@ -309,34 +365,38 @@ namespace SparkyStudios::Audio::Amplitude
 
     bool MiniAudioDriver::EnumerateDevices(std::vector<DeviceDescription>& devices)
     {
-        if (_devices.empty())
+        ma_device_info* pPlaybackInfos = nullptr;
+        ma_uint32 playbackCount = 0;
+
+        if (!_initialized || ma_context_get_devices(&_context, &pPlaybackInfos, &playbackCount, nullptr, nullptr) != MA_SUCCESS)
         {
-            ma_device_info* pPlaybackInfos;
-            ma_uint32 playbackCount;
-            ma_device_info* pCaptureInfos;
-            ma_uint32 captureCount;
-
-            if (ma_context_get_devices(&_context, &pPlaybackInfos, &playbackCount, &pCaptureInfos, &captureCount) != MA_SUCCESS)
-            {
-                amLogError("Unable to enumerate the audio devices.");
-                return false;
-            }
-
-            _devices.resize(playbackCount);
-            for (ma_uint32 iDevice = 0; iDevice < playbackCount; iDevice++)
-            {
-                _devices[iDevice].mDeviceID = iDevice;
-                _devices[iDevice].mDeviceName = AmString(pPlaybackInfos[iDevice].name);
-                _devices[iDevice].mDeviceOutputSampleRate = pPlaybackInfos[iDevice].nativeDataFormats[0].sampleRate;
-                _devices[iDevice].mDeviceOutputChannels =
-                    static_cast<PlaybackOutputChannels>(pPlaybackInfos[iDevice].nativeDataFormats[0].channels);
-                _devices[iDevice].mDeviceOutputFormat =
-                    static_cast<PlaybackOutputFormat>(pPlaybackInfos[iDevice].nativeDataFormats[0].format);
-                _devices[iDevice].mDeviceState = eDeviceState_Closed;
-            }
+            amLogError("Unable to enumerate the audio devices.");
+            return false;
         }
 
-        devices = _devices;
+        devices.clear();
+        devices.reserve(playbackCount);
+
+        for (ma_uint32 i = 0; i < playbackCount; ++i)
+        {
+            // The list only identifies the devices: their formats have to be asked for one by one.
+            ma_device_info info;
+            if (ma_context_get_device_info(&_context, ma_device_type_playback, &pPlaybackInfos[i].id, &info) != MA_SUCCESS)
+            {
+                amLogWarning("Unable to get the details of the audio device '%s'.", pPlaybackInfos[i].name);
+                info = pPlaybackInfos[i];
+            }
+
+            const auto format = GetWidestNativeFormat(info);
+
+            DeviceDescription& device = devices.emplace_back();
+            device.mDeviceID = i;
+            device.mDeviceName = AmString(pPlaybackInfos[i].name);
+            device.mDeviceOutputSampleRate = format.sampleRate;
+            device.mDeviceOutputChannels = static_cast<PlaybackOutputChannels>(format.channels);
+            device.mDeviceOutputFormat = static_cast<PlaybackOutputFormat>(format.format);
+            device.mDeviceState = eDeviceState_Closed;
+        }
 
         return true;
     }

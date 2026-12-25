@@ -29,7 +29,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             SoundHandle test_sound_01 = amEngine->GetSoundHandle("test_sound_01");
 
             Channel channel = amEngine->Play(test_sound_01);
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
             AM_EXPECT(channel.Valid());
 
             channel.EnableInstancing(eChannelInstanceMode_Blended);
@@ -39,11 +39,11 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
             // Stop and wait for the engine to recycle the channel state.
             channel.Stop();
-            amEngine->WaitUntilFrames(3);
+            AdvanceFrames(3);
 
             // Free lists are LIFO: the next play reuses the same channel state.
             Channel reused = amEngine->Play(test_sound_01);
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
             AM_EXPECT(reused.Valid());
 
             // The recycled channel must not carry over instances or instancing state.

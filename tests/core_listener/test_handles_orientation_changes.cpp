@@ -51,7 +51,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(std::memcmp(&state.GetOrientation(), &orientation, sizeof(Orientation)) == 0);
             AM_EXPECT(std::memcmp(&state.GetOrientation(), &orientation, sizeof(Orientation)) == 0);
 
-            state.Update();
+            state.Update(0.0);
 
             AM_EXPECT_EQ(state.GetDirection(), direction);
             AM_EXPECT_EQ(wrapper.GetDirection(), direction);

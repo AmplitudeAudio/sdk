@@ -15,11 +15,13 @@
 #include <algorithm>
 #include <cmath>
 
+#include <SparkyStudios/Audio/Amplitude/Core/Engine.h>
 #include <SparkyStudios/Audio/Amplitude/Mixer/Amplimix.h>
 
 #include <DSP/ChannelMap.h>
 #include <Math/LinearAlgebra.h>
 #include <Mixer/Nodes/SpeakerPanningNode.h>
+#include <Mixer/Pipeline.h>
 
 namespace SparkyStudios::Audio::Amplitude
 {
@@ -31,6 +33,17 @@ namespace SparkyStudios::Audio::Amplitude
         const ChannelLayout* source = ChannelLayout::FromChannelCount(channelCount);
         AMPLITUDE_ASSERT(source != nullptr);
         _sourceLayout = source != nullptr ? source : &ChannelLayout::LargestFitting(channelCount);
+
+        const auto* pipeline = dynamic_cast<const PipelineInstanceImpl*>(m_pipeline);
+        _hasAmbisonicPath = pipeline != nullptr && pipeline->HasNode("AmbisonicPanning");
+
+        // Without its HRIR sphere the binaural decoder is silent: pan HRTF sounds rather than lose them.
+        if (_hasAmbisonicPath && pipeline->HasNode("AmbisonicBinauralDecoder") && !pipeline->HasNode("AmbisonicSpeakerDecoder") &&
+            Engine::GetInstance()->GetPanningMode() != ePanningMode_Stereo)
+        {
+            const auto sphere = Engine::GetInstance()->GetHRIRSphere();
+            _hasAmbisonicPath = sphere != nullptr && sphere->IsLoaded();
+        }
 
         _map2D = BuildChannelMap(*_sourceLayout, GetPipelineOutputLayout());
 
@@ -50,6 +63,9 @@ namespace SparkyStudios::Audio::Amplitude
         const auto* layer = GetLayer();
         if (layer->GetSpatialization() == eSpatialization_None)
             return false;
+
+        if (_hasAmbisonicPath && layer->GetSpatialization() == eSpatialization_HRTF)
+            return true;
 
         return !layer->GetListener().Valid();
     }

@@ -18,11 +18,11 @@ set_version("1.0.0")
 set_license("Apache-2.0")
 set_languages("c++20")
 set_description("A powerful and cross-platform audio engine, optimized for games.")
-set_xmakever("3.0.0")
+set_xmakever("3.0.4")
 
 add_repositories("repo xmake/repo", { rootdir = os.scriptdir() })
 
-add_rules("mode.debug", "mode.release")
+add_rules("mode.debug", "mode.release", "mode.releasedbg")
 add_rules("plugin.compile_commands.autoupdate")
 
 -- Custom coverage mode rule for llvm-cov
@@ -158,7 +158,7 @@ end)
 
 -- Dependencies
 add_requireconfs("*", { debug = is_mode("debug") })
-add_requires("flatbuffers ^25.2.10")
+add_requires("flatbuffers 26.12.11")
 add_requires("xsimd ^13.2.0")
 add_requires("miniaudio ^0.11.22")
 add_requires("eigen ^5.0.0")
@@ -246,16 +246,22 @@ target("generate_includes")
     if flatc then
       local schemas_dir = path.join(os.projectdir(), "schemas")
       local output_dir = path.join(path.absolute(config.builddir()), "include")
+      local temp_dir = path.join(path.absolute(config.builddir()), ".generated_includes")
 
-      -- Create output directory
+      -- Create output directories
       os.mkdir(output_dir)
+      os.tryrm(temp_dir)
+      os.mkdir(temp_dir)
 
       -- Generate headers from schema files
       os.cd(schemas_dir)
       local schema_files = os.files("*.fbs")
       for _, schema in ipairs(schema_files) do
-        os.exec("%s --cpp -o %s %s", flatc.program, output_dir, schema)
+        os.exec("%s --cpp -o %s %s", flatc.program, temp_dir, schema)
       end
+
+      -- Unchanged headers keep their date: almost every source file includes one, and would be compiled again
+      os.cp(path.join(temp_dir, "*.h"), output_dir, { copy_if_different = true })
 
       print("FlatBuffers headers generated successfully.")
     else

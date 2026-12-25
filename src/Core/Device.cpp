@@ -12,11 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <atomic>
+
 #include <SparkyStudios/Audio/Amplitude/Core/Device.h>
 
 namespace SparkyStudios::Audio::Amplitude
 {
-    static DeviceNotificationCallback gDeviceNotificationCallback = nullptr;
+    // Read by the threads of the devices.
+    static std::atomic<DeviceNotificationCallback> gDeviceNotificationCallback{ nullptr };
 
     void RegisterDeviceNotificationCallback(DeviceNotificationCallback callback)
     {
@@ -30,9 +33,7 @@ namespace SparkyStudios::Audio::Amplitude
 
     void CallDeviceNotificationCallback(eDeviceNotification notification, const DeviceDescription& device, Driver* driver)
     {
-        if (gDeviceNotificationCallback != nullptr)
-        {
-            gDeviceNotificationCallback(notification, device, driver);
-        }
+        if (const DeviceNotificationCallback callback = gDeviceNotificationCallback.load(); callback != nullptr)
+            callback(notification, device, driver);
     }
 } // namespace SparkyStudios::Audio::Amplitude

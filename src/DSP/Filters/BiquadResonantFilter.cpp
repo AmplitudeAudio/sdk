@@ -224,11 +224,14 @@ namespace SparkyStudios::Audio::Amplitude
 
     void BiquadResonantFilterInstance::ComputeBiquadResonantParams()
     {
+        // The filter is unstable from half of the sample rate up.
+        const AmReal32 frequency =
+            std::min(m_parameters[BiquadResonantFilter::ATTRIBUTE_FREQUENCY], 0.49f * static_cast<AmReal32>(_sampleRate));
+
         if (const auto type = static_cast<BiquadResonantFilter::TYPE>(m_parameters[BiquadResonantFilter::ATTRIBUTE_TYPE]);
             type == BiquadResonantFilter::TYPE_DUAL_BAND_HIGH_PASS || type == BiquadResonantFilter::TYPE_DUAL_BAND_LOW_PASS)
         {
-            const AmReal32 k =
-                std::tan(AM_PI32 * m_parameters[BiquadResonantFilter::ATTRIBUTE_FREQUENCY] / static_cast<AmReal32>(_sampleRate));
+            const AmReal32 k = std::tan(AM_PI32 * frequency / static_cast<AmReal32>(_sampleRate));
             const AmReal32 k2 = k * k;
             const AmReal32 d = k2 + 2.0f * k + 1.0f;
 
@@ -255,8 +258,7 @@ namespace SparkyStudios::Audio::Amplitude
         }
 
         const AmReal32 q = m_parameters[BiquadResonantFilter::ATTRIBUTE_RESONANCE];
-        const AmReal32 omega =
-            2.0f * AM_PI32 * m_parameters[BiquadResonantFilter::ATTRIBUTE_FREQUENCY] / static_cast<AmReal32>(_sampleRate);
+        const AmReal32 omega = 2.0f * AM_PI32 * frequency / static_cast<AmReal32>(_sampleRate);
         const AmReal32 sinOmega = std::sin(omega);
         const AmReal32 cosOmega = std::cos(omega);
         const AmReal32 A = std::pow(10.0f, (m_parameters[BiquadResonantFilter::ATTRIBUTE_GAIN] / 40.0f));

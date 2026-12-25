@@ -28,11 +28,16 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         {
             auto miniaudioDriver = amEngine->GetDriver();
             AM_EXPECT(miniaudioDriver != nullptr);
+            if (miniaudioDriver == nullptr)
+                return;
 
             // Skip MiniAudio-specific tests if the engine fell back to null driver
             // (e.g., in CI environments without audio hardware)
             if (std::string(miniaudioDriver->GetName()) != "miniaudio")
+            {
+                amLogWarning("Skipped: there is no audio device.");
                 return;
+            }
 
             std::vector<DeviceDescription> devices;
             bool result = miniaudioDriver->EnumerateDevices(devices);
@@ -40,14 +45,23 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(result);
             AM_EXPECT_NOT(devices.empty());
 
+            // A device can accept any format, or be too busy to answer, but not all of them.
+            bool hasDetails = false;
             for (const auto& device : devices)
             {
                 AM_EXPECT(!device.mDeviceName.empty());
-                AM_EXPECT(device.mDeviceOutputSampleRate > 0);
-                AM_EXPECT(device.mDeviceOutputChannels != PlaybackOutputChannels::Default);
+                hasDetails |= device.mDeviceOutputSampleRate > 0 && device.mDeviceOutputChannels != PlaybackOutputChannels::Default;
             }
+            AM_EXPECT(hasDetails);
+
+            // Asking again starts from a new list.
+            const std::size_t count = devices.size();
+            AM_EXPECT(miniaudioDriver->EnumerateDevices(devices));
+            AM_EXPECT_EQ(devices.size(), count);
 
             AM_EXPECT(Deinitialize());
+
+            AM_EXPECT_NOT(miniaudioDriver->EnumerateDevices(devices));
         }
     };
 

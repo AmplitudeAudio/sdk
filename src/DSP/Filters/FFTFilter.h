@@ -49,8 +49,6 @@ namespace SparkyStudios::Audio::Amplitude
         virtual void ProcessFFTChannel(SplitComplex& fft, AmUInt16 channel, AmUInt64 frames, AmUInt16 channels, AmUInt32 sampleRate);
 
         void Comp2MagPhase(SplitComplex& fft, AmUInt32 samples);
-        void MagPhase2MagFreq(SplitComplex& fft, AmUInt32 samples, AmUInt32 sampleRate, AmUInt16 channel);
-        void MagFreq2MagPhase(SplitComplex& fft, AmUInt32 samples, AmUInt32 sampleRate, AmUInt16 channel);
 
         static void MagPhase2Comp(SplitComplex& fft, AmUInt32 samples);
 
@@ -61,8 +59,6 @@ namespace SparkyStudios::Audio::Amplitude
         SplitComplex _sc;
 
         AmReal32Buffer _temp = nullptr;
-        AmReal32Buffer _sumPhase = nullptr;
-        AmReal32Buffer _lastPhase = nullptr;
 
         // Streaming overlap-add state (per channel). The pipeline has a fixed
         // latency of 2 hops (256 samples): the dry FIFO keeps the wet/dry mix

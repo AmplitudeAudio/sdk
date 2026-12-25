@@ -14,6 +14,8 @@
 
 #pragma once
 
+#include <atomic>
+
 #include <SparkyStudios/Audio/Amplitude/Core/Thread.h>
 
 namespace SparkyStudios::Audio::Amplitude
@@ -33,6 +35,6 @@ namespace SparkyStudios::Audio::Amplitude
         }
 
     private:
-        bool _isExecuted = false;
+        std::atomic<bool> _isExecuted{ false };
     };
 } // namespace SparkyStudios::Audio::Amplitude

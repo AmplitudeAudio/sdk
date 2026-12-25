@@ -17,7 +17,10 @@
 #ifndef _AM_IMPLEMENTATION_SOUND_SOUND_H
 #define _AM_IMPLEMENTATION_SOUND_SOUND_H
 
+#include <atomic>
 #include <functional>
+#include <optional>
+#include <utility>
 
 #include <SparkyStudios/Audio/Amplitude/Core/Codec.h>
 #include <SparkyStudios/Audio/Amplitude/Core/Playback/Channel.h>
@@ -77,6 +80,8 @@ namespace SparkyStudios::Audio::Amplitude
         bool m_loop;
         AmUInt32 m_loopCount;
         const Attenuation* m_attenuation = nullptr;
+        std::optional<RtpcValue> m_collectionGain; ///< Of its entry in the collection a switch container plays, on top of m_gain.
+        std::optional<RtpcValue> m_collectionPitch; ///< Same, on top of m_pitch.
         TagSet m_tags; ///< Effective tags of the sound instance. Null means none.
     };
 
@@ -120,42 +125,6 @@ namespace SparkyStudios::Audio::Amplitude
          * @return SoundInstance* A sound instance which can be played.
          */
         [[nodiscard]] SoundInstance* CreateInstance(const CollectionImpl* collection);
-
-        /**
-         * @brief Create a new SoundInstance from this Sound, with the effective tags replaced.
-         *
-         * The SoundInstance created this way uses the settings of the Sound object, except for its tags.
-         *
-         * @param tags The effective tags of the instance.
-         *
-         * @return SoundInstance* A sound instance which can be played.
-         */
-        [[nodiscard]] SoundInstance* CreateInstance(const TagSet& tags);
-
-        /**
-         * @brief Returns the SoundChunk associated with this Sound
-         * and increment its reference counter.
-         *
-         * If the reference equals 0, the SoundChunk is created.
-         *
-         * This method is used by the SoundInstance to get the SoundChunk
-         * only when the audio file is not streamed.
-         *
-         * @return The SoundChunk of this sound.
-         */
-        SoundChunk* AcquireSoundData();
-
-        /**
-         * @brief Decrements the SoundChunk's reference counter.
-         *
-         * If the reference counter reaches 0, the SoundChunk is deleted.
-         *
-         * This method is used by the SoundInstance to get the SoundChunk
-         * only when the audio file is not streamed.
-         *
-         * @return The SoundChunk of this sound.
-         */
-        void ReleaseSoundData();
 
         /**
          * @copydoc Asset::GetId
@@ -296,19 +265,36 @@ namespace SparkyStudios::Audio::Amplitude
             return _format;
         }
 
+        /**
+         * @brief Checks whether the sound file is loaded. It can be called while a thread is loading it.
+         */
+        [[nodiscard]] AM_INLINE bool IsLoaded() const
+        {
+            return _loaded.load(std::memory_order_acquire);
+        }
+
+        /**
+         * @brief Asks for the sound file to be loaded (game thread).
+         *
+         * @return @c true the first time, @c false when another sound bank already asked for it.
+         */
+        [[nodiscard]] AM_INLINE bool RequestLoad()
+        {
+            return !std::exchange(_loadRequested, true);
+        }
+
     private:
-        bool _loaded;
+        bool _loadRequested = false;
+        std::atomic<bool> _loaded; // Set by a loading thread, once everything else it loads is there.
 
         std::shared_ptr<Codec> _codec;
-        std::shared_ptr<Codec::Decoder> _decoder;
 
         bool _stream;
         bool _loop;
         AmUInt32 _loopCount;
 
-        SoundChunk* _soundData;
+        SoundChunk* _soundData; // The decoded file, shared by every instance. Null for a streamed sound.
         SoundFormat _format;
-        RefCounter _soundDataRefCounter;
 
         RtpcValue _nearFieldGain;
         RtpcValue _spread;
@@ -482,6 +468,7 @@ namespace SparkyStudios::Audio::Amplitude
         RealChannel* _channel;
         SoundImpl* _parent;
         const CollectionImpl* _collection;
+        bool _holdsAttenuation; // The voice reads the attenuation until it ends, whatever is unloaded meanwhile.
         const EffectImpl* _effect;
         std::shared_ptr<EffectInstance> _effectInstance;
         std::shared_ptr<Codec::Decoder> _decoder;

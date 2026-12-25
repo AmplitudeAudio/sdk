@@ -28,13 +28,14 @@ enum EventActionType: byte {
   Resume,
   /// Stops playing the sound object with the given ID.
   Stop,
-  /// Seeks the sound object with the given ID at the given position.
+  /// Moves the sound object with the given ID to a position. The parameters property of the action should contain a
+  /// single value which represents this position in milliseconds.
   Seek,
   /// Mutes the bus with the given ID.
   MuteBus,
   /// Unmute the bus with the given ID.
   UnmuteBus,
-  /// Wait for the given milliseconds. The targets property of the action should contain a single value which represents
+  /// Wait for the given milliseconds. The parameters property of the action should contain a single value which represents
   /// the amount of milliseconds to wait.
   Wait,
 }
@@ -61,6 +62,10 @@ table EventActionDefinition {
 
   /// The scope where the action is applied.
   scope:Scope = Entity;
+
+  /// The parameters of the action. Their number and their order depend on the type of the action.
+  /// Only Seek and Wait have one.
+  parameters:[float];
 }
 
 /// An Amplitude Event.
@@ -78,6 +83,9 @@ table EventDefinition {
 
   /// The list of actions to apply when this event is triggered.
   actions:[EventActionDefinition];
+
+  /// Written by the compiler. Do not set it in the source of the asset.
+  header:DataHeader;
 }
 
 root_type EventDefinition;

@@ -208,6 +208,9 @@ namespace SparkyStudios::Audio::Amplitude
         /**
          * @brief Checks whether this room has been initialized.
          *
+         * Calling the other methods of a room that is not valid is safe: setters do nothing, and getters return
+         * default values.
+         *
          * @return @c true if this room has been initialized with a valid state, @c false otherwise.
          */
         [[nodiscard]] bool Valid() const;
@@ -366,9 +369,11 @@ namespace SparkyStudios::Audio::Amplitude
          *
          * The @c Engine calls this method automatically on each frame to update the internal state of the room.
          *
+         * @param[in] deltaTime The time elapsed since the last frame, in milliseconds.
+         *
          * @warning This method is for internal usage only.
          */
-        void Update() const;
+        void Update(AmTime deltaTime) const;
 
         /**
          * @brief Gets the internal state of the room.

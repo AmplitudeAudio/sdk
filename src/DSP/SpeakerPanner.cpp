@@ -48,18 +48,6 @@ namespace SparkyStudios::Audio::Amplitude
             return count;
         }
 
-        /// VBAP between two speakers @p span degrees apart, the first at @p first; normalised so g1² + g2² = 1.
-        void PanPair(AmReal64 azimuth, AmReal64 first, AmReal64 span, AmUInt16 firstChannel, AmUInt16 secondChannel, SpeakerGains& gains)
-        {
-            const AmReal64 t = Wrap360(azimuth - first);
-            const AmReal64 g1 = std::sin((span - t) * kDegreesToRadians);
-            const AmReal64 g2 = std::sin(t * kDegreesToRadians);
-            const AmReal64 norm = std::sqrt(g1 * g1 + g2 * g2);
-
-            gains[firstChannel] = static_cast<AmReal32>(g1 / norm);
-            gains[secondChannel] = static_cast<AmReal32>(g2 / norm);
-        }
-
         /// The speaker pair holding a direction: the first speaker's channel and azimuth, the second's channel, the arc
         /// between them and the (possibly folded and clamped) direction, all in degrees.
         struct PairLocation
@@ -148,28 +136,6 @@ namespace SparkyStudios::Audio::Amplitude
     }
 
     SpeakerGains SpeakerPanner::Pan(AmReal32 azimuth, AmReal32 elevation, const ChannelLayout& layout)
-    {
-        AM_UNUSED(elevation);
-
-        SpeakerGains gains{};
-        std::array<AmUInt16, kAmMaxLayoutChannelCount> ring{};
-        const AmUInt16 count = Ring(layout, ring);
-
-        if (count == 1)
-        {
-            gains[ring[0]] = 1.0f;
-            return gains;
-        }
-
-        PairLocation pair;
-        if (!LocatePair(azimuth, layout, ring, count, pair))
-            return gains;
-
-        PanPair(pair.direction, pair.firstAzimuth, pair.span, pair.first, pair.second, gains);
-        return gains;
-    }
-
-    SpeakerGains SpeakerPanner::PanSphere(AmReal32 azimuth, AmReal32 elevation, const ChannelLayout& layout)
     {
         SpeakerGains gains{};
         std::array<AmUInt16, kAmMaxLayoutChannelCount> ring{};

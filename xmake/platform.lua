@@ -55,7 +55,7 @@ function am_apply_detected_platform_defines(target)
     platforms["AM_PLATFORM_EMSCRIPTEN"] = 1
   end
 
-  for define, value in pairs(platforms) do
+  for define, value in table.orderpairs(platforms) do
     target:add("defines", string.format("%s=%d", define, value))
   end
 

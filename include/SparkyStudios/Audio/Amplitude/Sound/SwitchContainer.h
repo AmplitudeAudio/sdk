@@ -131,7 +131,7 @@ namespace SparkyStudios::Audio::Amplitude
          *
          * @param[in] stateId The switch state to get the objects for.
          *
-         * @return The list of sound object IDs registered to the given state.
+         * @return The list of sound object IDs registered to the given state. It is empty if the container has none for it.
          */
         [[nodiscard]] virtual const std::vector<SwitchContainerItem>& GetSoundObjects(AmObjectID stateId) const = 0;
     };

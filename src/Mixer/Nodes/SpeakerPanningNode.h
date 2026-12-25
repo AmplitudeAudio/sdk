@@ -54,6 +54,9 @@ namespace SparkyStudios::Audio::Amplitude
         SpreadEmitterSet MultiSourceGains(const AmMatrix4& view, AmReal32 spread, EmitterGains& gains) const;
         void Render(const AudioBuffer* input, const SpreadEmitterSet& emitters, const EmitterGains& gains, AmUInt64 frames);
 
+        /// The graph renders HRTF sounds through its ambisonic nodes: panning them here too would play them twice.
+        bool _hasAmbisonicPath = false;
+
         const ChannelLayout* _sourceLayout = &ChannelLayout::Get(eChannelLayout_Mono);
         ChannelMatrix _map2D{};
         std::array<std::array<GainProcessor, kAmMaxLayoutChannelCount>, kAmMaxLayoutChannelCount> _gains{};

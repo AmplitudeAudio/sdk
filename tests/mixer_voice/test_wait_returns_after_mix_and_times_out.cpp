@@ -39,13 +39,13 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
             // Let the engine mix a few blocks while waiting: Wait() must never get stuck on a live mixer.
             Channel channel = amEngine->Play("test_sound_06");
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
 
             for (int i = 0; i < 20; ++i)
                 AM_EXPECT(mixer.Wait(std::chrono::milliseconds(5000)));
 
             channel.Stop();
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
 
             // A paused engine skips Mix(): the audio thread stops touching the flag, so the checks below own it.
             amEngine->Pause(true);

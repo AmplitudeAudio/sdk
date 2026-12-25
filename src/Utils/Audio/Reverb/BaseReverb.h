@@ -45,7 +45,6 @@ namespace SparkyStudios::Audio::Amplitude::Internal
         void SetWeights(const AmReal32* weights, AmUInt32 numSet, AmReal32* filter);
         void SetAllPassWeights(const AmReal32* weights, AmUInt32 numSet);
         void SetCombWeights(const AmReal32* weights, AmUInt32 numSet);
-        void SetCombWeightsAll(AmReal32 feedback);
 
         void SetCombTimesMS(const AmReal32* times, AmUInt32 numSet);
         void SetAllPassTimesMS(const AmReal32* times, AmUInt32 numSet);

@@ -53,35 +53,35 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             // The entity is inside a room, but the game is in charge: no room is assigned on its own.
             AM_EXPECT_NOT(entity.GetRoom().Valid());
 
-            Channel channel = amEngine->Play(amEngine->GetCollectionHandle("grass_footsteps"), entity);
-            amEngine->WaitUntilFrames(2);
+            Channel channel = amEngine->Play(amEngine->GetSoundHandle("test_sound_09"), entity);
+            AdvanceFrames(2);
             AM_EXPECT(channel.Valid());
             AM_EXPECT_NOT(channel.GetRoom().Valid());
 
             // The room of the entity is the one its sounds are routed through, wherever the entity is.
             entity.SetRoom(otherRoom);
 
-            Channel otherChannel = amEngine->Play(amEngine->GetCollectionHandle("grass_footsteps"), entity);
-            amEngine->WaitUntilFrames(2);
+            Channel otherChannel = amEngine->Play(amEngine->GetSoundHandle("test_sound_09"), entity);
+            AdvanceFrames(2);
             AM_EXPECT(otherChannel.Valid());
             AM_EXPECT(otherChannel.GetRoom().Valid());
             AM_EXPECT(otherChannel.GetRoom().GetId() == otherRoom.GetId());
 
             // The already playing channel follows the entity room as well.
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
             AM_EXPECT(channel.GetRoom().Valid());
             AM_EXPECT(channel.GetRoom().GetId() == otherRoom.GetId());
 
             // Moving the entity inside another room does not change anything: the game is in charge.
             entity.SetLocation({ 0.0f, 0.0f, 0.0f });
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
             AM_EXPECT(channel.GetRoom().GetId() == otherRoom.GetId());
 
             // Clearing the room of the entity takes its sounds out of any room.
             entity.SetRoom(Room(nullptr));
             AM_EXPECT_NOT(entity.GetRoom().Valid());
 
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
             AM_EXPECT_NOT(channel.GetRoom().Valid());
             AM_EXPECT_NOT(otherChannel.GetRoom().Valid());
 
@@ -115,8 +115,8 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             otherRoom.SetLocation({ 1000.0f, 0.0f, 0.0f });
             entity.SetRoom(otherRoom);
 
-            Channel channel = amEngine->Play(amEngine->GetCollectionHandle("grass_footsteps"), entity);
-            amEngine->WaitUntilFrames(2);
+            Channel channel = amEngine->Play(amEngine->GetSoundHandle("test_sound_09"), entity);
+            AdvanceFrames(2);
             AM_EXPECT(channel.Valid());
 
             AM_EXPECT(entity.GetRoom().GetId() == otherRoom.GetId());

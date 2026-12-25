@@ -35,84 +35,84 @@ namespace SparkyStudios::Audio::Amplitude
 
     bool Listener::Valid() const
     {
-        return _state != nullptr && _state->GetId() != kAmInvalidObjectId && _state->node.in_list();
+        return _state != nullptr && _state->IsAlive();
     }
 
     AmListenerID Listener::GetId() const
     {
-        return _state->GetId();
+        return _state != nullptr ? _state->GetId() : kAmInvalidObjectId;
     }
 
     const AmVector3& Listener::GetVelocity() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetVelocity();
+        return Valid() ? _state->GetVelocity() : kVector3Zero;
     }
 
     void Listener::SetOrientation(const Orientation& orientation) const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->SetOrientation(orientation);
     }
 
     Orientation Listener::GetOrientation() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetOrientation();
+        return Valid() ? _state->GetOrientation() : Orientation::Zero();
     }
 
     void Listener::SetDirectivity(AmReal32 directivity, AmReal32 sharpness) const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->SetDirectivity(directivity, sharpness);
     }
 
     AmReal32 Listener::GetDirectivity() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetDirectivity();
+        return Valid() ? _state->GetDirectivity() : 0.0f;
     }
 
     AmReal32 Listener::GetDirectivitySharpness() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetDirectivitySharpness();
+        return Valid() ? _state->GetDirectivitySharpness() : 0.0f;
     }
 
     const AmMatrix4& Listener::GetInverseMatrix() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetInverseMatrix();
+        return Valid() ? _state->GetInverseMatrix() : kMatrix4Identity;
     }
 
     const AmVector3& Listener::GetLocation() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetLocation();
+        return Valid() ? _state->GetLocation() : kVector3Zero;
     }
 
     void Listener::SetLocation(const AmVector3& location) const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->SetLocation(location);
     }
 
     AmVector3 Listener::GetDirection() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetDirection();
+        return Valid() ? _state->GetDirection() : kVector3Zero;
     }
 
     AmVector3 Listener::GetUp() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetUp();
+        return Valid() ? _state->GetUp() : kVector3Zero;
     }
 
-    void Listener::Update() const
+    void Listener::Update(AmTime deltaTime) const
     {
-        AMPLITUDE_ASSERT(Valid());
-        _state->Update();
+        if (!Valid())
+            return;
+
+        _state->Update(deltaTime);
     }
 
     ListenerInternalState* Listener::GetState() const

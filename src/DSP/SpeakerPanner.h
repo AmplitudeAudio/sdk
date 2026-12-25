@@ -46,35 +46,23 @@ namespace SparkyStudios::Audio::Amplitude
     bool ListenerRelativeDirection(const AmVector3& location, const AmMatrix4& listenerView, AmReal32& azimuth, AmReal32& elevation);
 
     /**
-     * @brief Constant-power pairwise 2D VBAP over a layout's non-LFE speakers.
+     * @brief Constant-power pairwise VBAP over a layout's non-LFE speakers.
      */
     class SpeakerPanner
     {
     public:
         /**
-         * @brief Gets the speaker gains for a direction. The gains satisfy Σg² = 1; the LFE gain is always 0.
-         *
-         * On stereo, a direction behind the listener folds to its mirror in front (same side), then clamps to the pair.
-         * Elevation is ignored: no layout has height speakers.
-         *
-         * @param[in] azimuth Degrees, positive to the left.
-         * @param[in] elevation Degrees; unused.
-         * @param[in] layout The output layout.
-         */
-        static SpeakerGains Pan(AmReal32 azimuth, AmReal32 elevation, const ChannelLayout& layout);
-
-        /**
          * @brief Gets the speaker gains for a direction on the sphere. The gains satisfy Σg² = 1; the LFE gain is always 0.
          *
-         * The speaker pair is found as Pan finds it (stereo folds the rear to the front). The direction is then split
-         * by VBAP between that pair and an imaginary speaker straight up (elevation ≥ 0) or straight down, whose share
-         * is spread evenly over every speaker. On the horizon the gains equal Pan's.
+         * On stereo, a direction behind the listener folds to its mirror in front (same side), then clamps to the pair.
+         * No layout has height speakers: the direction is split by VBAP between a pair of speakers and an imaginary one
+         * straight up (elevation ≥ 0) or straight down, whose share is spread evenly over every speaker.
          *
          * @param[in] azimuth Degrees, positive to the left.
          * @param[in] elevation Degrees, positive up; clamped to [-90, 90].
          * @param[in] layout The output layout.
          */
-        static SpeakerGains PanSphere(AmReal32 azimuth, AmReal32 elevation, const ChannelLayout& layout);
+        static SpeakerGains Pan(AmReal32 azimuth, AmReal32 elevation, const ChannelLayout& layout);
     };
 } // namespace SparkyStudios::Audio::Amplitude
 

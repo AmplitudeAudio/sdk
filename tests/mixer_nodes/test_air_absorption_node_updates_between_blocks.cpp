@@ -44,7 +44,8 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 return true;
             }
 
-            [[nodiscard]] AmReal32 EvaluateAirAbsorption(const AmVector3& soundLocation, const AmVector3& listenerLocation, AmUInt32 band) const override
+            [[nodiscard]] AmReal32 EvaluateAirAbsorption(
+                const AmVector3& soundLocation, const AmVector3& listenerLocation, AmUInt32 band) const override
             {
                 const AmReal32 distance = Length(Sub(soundLocation, listenerLocation));
 
@@ -82,7 +83,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             ListenerInternalState listenerState;
             listenerState.SetLocation({ 0.0f, 0.0f, 0.0f });
             listenerState.SetOrientation(Orientation({ 0.0f, 0.0f, -1.0f }, { 0.0f, 1.0f, 0.0f }));
-            listenerState.Update();
+            listenerState.Update(0.0);
             Listener listener = InitTestListener(&listenerState);
             GetMockLayer().SetListener(listener);
 

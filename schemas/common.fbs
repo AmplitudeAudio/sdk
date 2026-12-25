@@ -219,3 +219,29 @@ union ZoneDefinition {
   Cone:ConeZoneSettings,
   Sphere:SphereZoneSettings,
 }
+
+/// The version of the format of the compiled assets, for all the schemas together. `AM_DATA_FORMAT_VERSION` and
+/// `AM_DATA_FORMAT_MIN_VERSION` in Version.h have to follow it.
+///
+/// - Any change of a schema that ships in a release increments `Current`, even a new optional field.
+/// - `MinSupported` only changes with a major version of the SDK: a 1.x engine loads everything a 1.0 engine loads.
+/// - The engine refuses the assets out of this range, and the ones without a version.
+enum DataFormatVersion : uint32 {
+  /// The asset was compiled without a version. It is always refused.
+  Unversioned = 0,
+
+  /// The version of the assets compiled with these schemas.
+  Current = 1
+}
+
+/// The oldest version the engine loads. It is not in `DataFormatVersion` because `flatc` does not support two names with
+/// the same value.
+enum DataFormatMinVersion : uint32 {
+  MinSupported = 1
+}
+
+/// What the compiler tells about the asset it creates.
+table DataHeader {
+  /// The version of the format the asset was compiled with.
+  format_version:DataFormatVersion = Unversioned;
+}

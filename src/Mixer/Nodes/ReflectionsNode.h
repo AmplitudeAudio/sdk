@@ -50,7 +50,7 @@ namespace SparkyStudios::Audio::Amplitude
 
     private:
         bool _hasState = false;
-        const RoomInternalState* _roomState = nullptr;
+        AmRoomID _roomId = kAmInvalidObjectId;
         AmVector3 _listenerLocation{};
         AmVector3 _roomLocation{};
         AmQuaternion _roomOrientation{};
@@ -65,8 +65,6 @@ namespace SparkyStudios::Audio::Amplitude
     public:
         ReflectionsNodeInstance();
         ~ReflectionsNodeInstance() override;
-
-        void Initialize(AmObjectID id, const AmplimixLayer* layer, const PipelineInstance* pipeline, AmSize paramCount) override;
 
         void Configure(AmUInt64 frameCount, AmUInt16 channelCount) override;
 

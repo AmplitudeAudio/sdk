@@ -91,7 +91,8 @@ namespace SparkyStudios::Audio::Amplitude
      */
     AM_API_PRIVATE AM_INLINE AmReal32 AmDitherReal32(const AmReal32 ditherMin, const AmReal32 ditherMax)
     {
-        gLCG.state = (AM_LCG_A * gLCG.state + AM_LCG_C) % AM_LCG_M;
+        // In 64 bits: the product overflows 32 bits, and a negative state gives values out of the requested range.
+        gLCG.state = static_cast<AmInt32>((static_cast<AmInt64>(AM_LCG_A) * gLCG.state + AM_LCG_C) % AM_LCG_M);
         const AmReal32 x = gLCG.state / static_cast<double>(0x7FFFFFFF);
         return ditherMin + x * (ditherMax - ditherMin);
     }

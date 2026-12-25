@@ -14,6 +14,8 @@
 
 #include <SparkyStudios/Audio/Amplitude/Core/Playback/ChannelEventListener.h>
 
+#include <Core/Playback/ChannelInternalState.h>
+
 namespace SparkyStudios::Audio::Amplitude
 {
     ChannelEventInfo::ChannelEventInfo(ChannelInternalState* source)
@@ -41,9 +43,14 @@ namespace SparkyStudios::Audio::Amplitude
             return;
 
         ChannelEventInfo info(channel);
+        const AmUInt64 stateId = channel != nullptr ? channel->GetChannelStateId() : 0;
 
         for (auto& handler : _handlers)
         {
+            // The previous callback gave the channel to another sound.
+            if (channel != nullptr && channel->GetChannelStateId() != stateId)
+                info.m_source = nullptr;
+
             info.m_userData = handler.m_userData;
 
             if (handler.m_callback)

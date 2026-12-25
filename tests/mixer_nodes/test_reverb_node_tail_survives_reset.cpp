@@ -14,7 +14,6 @@
 
 #include <SparkyStudios/Audio/Amplitude/Amplitude.h>
 
-#include <Core/Playback/ChannelInternalState.h>
 #include <Core/RoomInternalState.h>
 #include <Mixer/Nodes/ReverbNode.h>
 
@@ -41,17 +40,15 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             RoomInternalState roomState;
             roomState.SetId(10);
             roomState.SetDimensions({ 12.0f, 6.0f, 8.0f });
+            for (AmUInt32 wall = 0; wall < kAmRoomSurfaceCount; ++wall)
+                roomState.SetWallMaterial(static_cast<eRoomWall>(wall), RoomWallMaterial(eRoomWallMaterialType_Marble));
             fplutil::intrusive_list roomList(&RoomInternalState::node);
             roomList.push_back(roomState);
-            roomState.Update();
+            roomState.Update(0.0);
             Room room(&roomState);
 
-            ChannelInternalState channelState;
-            channelState.SetRoomGain(room.GetId(), 1.0f);
-            Channel channel(&channelState);
-
             GetMockLayer().SetRoom(room);
-            GetMockLayer().SetChannel(channel);
+            GetMockLayer().SetRoomGain(1.0f);
 
             AudioBuffer impulse(frames, 1);
             impulse[0][0] = 1.0f;
@@ -95,17 +92,15 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             RoomInternalState roomState;
             roomState.SetId(10);
             roomState.SetDimensions({ 12.0f, 6.0f, 8.0f });
+            for (AmUInt32 wall = 0; wall < kAmRoomSurfaceCount; ++wall)
+                roomState.SetWallMaterial(static_cast<eRoomWall>(wall), RoomWallMaterial(eRoomWallMaterialType_Marble));
             fplutil::intrusive_list roomList(&RoomInternalState::node);
             roomList.push_back(roomState);
-            roomState.Update();
+            roomState.Update(0.0);
             Room room(&roomState);
 
-            ChannelInternalState channelState;
-            channelState.SetRoomGain(room.GetId(), 1.0f);
-            Channel channel(&channelState);
-
             GetMockLayer().SetRoom(room);
-            GetMockLayer().SetChannel(channel);
+            GetMockLayer().SetRoomGain(1.0f);
 
             AudioBuffer impulse(frames, 1);
             impulse[0][0] = 1.0f;
@@ -116,12 +111,12 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT_NOT(processor->Process(&impulse) == nullptr);
 
             // The room leaves: the node skips processing.
-            channelState.SetRoomGain(room.GetId(), 0.0f);
+            GetMockLayer().SetRoomGain(0.0f);
             instance->Reset();
             AM_EXPECT(processor->Process(&silence) == nullptr);
 
             // The room comes back with silent input: the old tail must not replay.
-            channelState.SetRoomGain(room.GetId(), 1.0f);
+            GetMockLayer().SetRoomGain(1.0f);
             instance->Reset();
             const AudioBuffer* out = processor->Process(&silence);
             AM_EXPECT_NOT(out == nullptr);
@@ -133,7 +128,6 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(energy < 1e-9);
 
             GetMockLayer().SetRoom(Room());
-            GetMockLayer().SetChannel(Channel());
             roomList.clear();
         }
     };

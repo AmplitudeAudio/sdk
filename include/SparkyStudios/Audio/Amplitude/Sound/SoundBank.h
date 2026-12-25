@@ -17,7 +17,7 @@
 #ifndef _AM_SOUND_SOUND_BANK_H
 #define _AM_SOUND_SOUND_BANK_H
 
-#include <queue>
+#include <vector>
 
 #include <SparkyStudios/Audio/Amplitude/Core/RefCounter.h>
 
@@ -26,6 +26,7 @@ namespace SparkyStudios::Audio::Amplitude
     struct SoundBankDefinition;
 
     class Engine;
+    class SoundImpl;
 
     /**
      * @brief Amplitude sound bank asset.
@@ -121,6 +122,15 @@ namespace SparkyStudios::Audio::Amplitude
          */
         void LoadSoundFiles(const Engine* engine);
 
+        /**
+         * @brief Hands over the sounds of this bank whose files are not loaded yet.
+         *
+         * @warning This method is for internal usage only.
+         *
+         * @return The sounds to load. The bank forgets about them.
+         */
+        [[nodiscard]] std::vector<SoundImpl*> TakePendingSounds();
+
     private:
         bool InitializeInternal(Engine* engine);
 
@@ -130,7 +140,7 @@ namespace SparkyStudios::Audio::Amplitude
         AmString _name;
         AmBankID _id;
 
-        std::queue<AmSoundID> _pendingSoundsToLoad;
+        std::vector<SoundImpl*> _pendingSoundsToLoad;
     };
 
 } // namespace SparkyStudios::Audio::Amplitude

@@ -48,4 +48,9 @@
 
 ma_format ma_format_from_amplitude(SparkyStudios::Audio::Amplitude::PlaybackOutputFormat format);
 
+/**
+ * @brief Starts a device again after an interruption, such as a phone call, stopped it.
+ */
+ma_result ma_device_resume_after_interruption(ma_device* pDevice);
+
 #endif /* SS_AMPLITUDE_MINIAUDIO_UTILS_H */

@@ -153,9 +153,17 @@ namespace SparkyStudios::Audio::Amplitude
 
         _device.mOutputBufferSize = config->output()->buffer_size();
         _device.mRequestedOutputSampleRate = config->output()->frequency();
-        // Default is resolved against the device when the driver opens it (UpdateDevice).
+        // Default channels and formats are resolved against the device when the driver opens it (UpdateDevice).
         _device.mRequestedOutputChannels = static_cast<PlaybackOutputChannels>(config->output()->channels());
         _device.mRequestedOutputFormat = static_cast<PlaybackOutputFormat>(config->output()->format());
+
+        // Drivers only open named layouts and known formats: a mix in anything else would not fit their buffers.
+        if (_device.mRequestedOutputChannels != PlaybackOutputChannels::Default)
+            _device.mRequestedOutputChannels = static_cast<PlaybackOutputChannels>(
+                ChannelLayout::LargestFitting(static_cast<AmUInt16>(_device.mRequestedOutputChannels)).GetChannelCount());
+
+        if (_device.mRequestedOutputFormat > PlaybackOutputFormat::Float32)
+            _device.mRequestedOutputFormat = PlaybackOutputFormat::Default;
 
         // Store the resampler name
         if (config->mixer()->resampler() != nullptr && !config->mixer()->resampler()->empty())
@@ -172,6 +180,7 @@ namespace SparkyStudios::Audio::Amplitude
         // Publish to atomic snapshots for audio-thread reads
         AMPLIMIX_STORE_RELAXED(&_mixOutputSampleRate, _device.mRequestedOutputSampleRate);
         AMPLIMIX_STORE_RELAXED(&_mixOutputChannels, _device.mRequestedOutputChannels);
+        AMPLIMIX_STORE_RELAXED(&_mixOutputFormat, _device.mRequestedOutputFormat);
 
         _initialized = true;
 
@@ -207,6 +216,8 @@ namespace SparkyStudios::Audio::Amplitude
         PlaybackOutputChannels deviceOutputChannels,
         PlaybackOutputFormat deviceOutputFormat)
     {
+        const std::lock_guard lock(_deviceMutex);
+
         _device.mDeviceID = deviceID;
         _device.mDeviceName = std::move(deviceName);
         _device.mDeviceOutputSampleRate = deviceOutputSampleRate;
@@ -218,22 +229,28 @@ namespace SparkyStudios::Audio::Amplitude
             _device.mRequestedOutputChannels = static_cast<PlaybackOutputChannels>(
                 ChannelLayout::LargestFitting(static_cast<AmUInt16>(deviceOutputChannels)).GetChannelCount());
 
+        if (_device.mRequestedOutputFormat == PlaybackOutputFormat::Default)
+            _device.mRequestedOutputFormat =
+                deviceOutputFormat != PlaybackOutputFormat::Default ? deviceOutputFormat : PlaybackOutputFormat::Float32;
+
         UpdateVoiceBlockFrames();
 
         // Publish to atomic snapshots for audio-thread reads
         AMPLIMIX_STORE_RELAXED(&_mixOutputSampleRate, _device.mRequestedOutputSampleRate);
         AMPLIMIX_STORE_RELAXED(&_mixOutputChannels, _device.mRequestedOutputChannels);
+        AMPLIMIX_STORE_RELAXED(&_mixOutputFormat, _device.mRequestedOutputFormat);
     }
 
     void AmplimixImpl::SetAfterMixCallback(AfterMixCallback callback)
     {
-        _afterMixCallback = callback;
+        AMPLIMIX_STORE(&_afterMixCallback, callback);
     }
 
     void AmplimixImpl::UpdateVoiceBlockFrames()
     {
         const auto channels = static_cast<AmUInt64>(_device.mRequestedOutputChannels);
-        _voiceBlockFrames = channels > 0 ? AM_MAX(static_cast<AmUInt64>(_device.mOutputBufferSize) / channels, 1ULL) : 1ULL;
+        const AmUInt64 frames = channels > 0 ? AM_MAX(static_cast<AmUInt64>(_device.mOutputBufferSize) / channels, 1ULL) : 1ULL;
+        AMPLIMIX_STORE_RELAXED(&_voiceBlockFrames, frames);
     }
 
     AmUInt64 AmplimixImpl::GetStreamCapacityFloor(AmUInt32 sampleRate) const
@@ -243,7 +260,7 @@ namespace SparkyStudios::Audio::Amplitude
             return 0;
 
         // Source frames one voice block reads at the nominal speed, rounded up.
-        const AmUInt64 blockSourceFrames = (_voiceBlockFrames * sampleRate + outputRate - 1) / outputRate;
+        const AmUInt64 blockSourceFrames = (AMPLIMIX_LOAD_RELAXED(&_voiceBlockFrames) * sampleRate + outputRate - 1) / outputRate;
         return blockSourceFrames * kStreamRingBlocks;
     }
 
@@ -259,7 +276,11 @@ namespace SparkyStudios::Audio::Amplitude
         const bool stopping = _engineState != nullptr && _engineState->stopping.load(std::memory_order_acquire);
         const bool paused = _engineState != nullptr && _engineState->paused.load(std::memory_order_acquire);
 
-        if (!_initialized || _engineState == nullptr || stopping || paused)
+        if (!_initialized || _engineState == nullptr || stopping)
+            return 0;
+
+        // A paused engine keeps rendering until what was sounding has faded out.
+        if (paused && (_outputStage.IsFadedOut() || !_mixedLastBlock))
             return 0;
 
         // Mark that we're now mixing
@@ -284,7 +305,8 @@ namespace SparkyStudios::Audio::Amplitude
         DrainVoiceCommands();
 
         const AmUInt64 clock = _audioClock.load(std::memory_order_relaxed);
-        const AmUInt64 step = _voiceBlockFrames > 0 ? _voiceBlockFrames : frameCount;
+        const AmUInt64 voiceBlockFrames = AMPLIMIX_LOAD_RELAXED(&_voiceBlockFrames);
+        const AmUInt64 step = voiceBlockFrames > 0 ? voiceBlockFrames : frameCount;
         const AmUInt32 activeLayerCount = AMPLIMIX_LOAD_RELAXED(&_activeLayerCount);
         bool hasMixedAtLeastOneLayer = false;
 
@@ -310,7 +332,7 @@ namespace SparkyStudios::Audio::Amplitude
                 }
 
                 if (offset == 0)
-                    layer.UpdateInstanceData();
+                    layer.UpdateScene();
 
                 hasMixedAtLeastOneLayer |= MixVoice(&layer, &_scratchBuffer, offset, frames, clock + offset);
             }
@@ -319,17 +341,42 @@ namespace SparkyStudios::Audio::Amplitude
         _audioClock.store(clock + frameCount, std::memory_order_release);
         ExecuteCommands();
 
+        _mixedLastBlock = hasMixedAtLeastOneLayer;
+
         if (!hasMixedAtLeastOneLayer)
+        {
+            _outputStage.Reset();
             return 0;
+        }
 
         // Run the after-mix callback if available
-        if (_afterMixCallback != nullptr)
-            _afterMixCallback(this, &_scratchBuffer, frameCount);
+        if (const AfterMixCallback callback = AMPLIMIX_LOAD(&_afterMixCallback); callback != nullptr)
+            callback(this, &_scratchBuffer, frameCount);
+
+        _outputStage.Process(_scratchBuffer, GetOutputChannelCount(), frameCount, AMPLIMIX_LOAD_RELAXED(&_mixOutputSampleRate), paused);
 
         if (outBuffer != nullptr)
             *outBuffer = &_scratchBuffer;
 
         return frameCount;
+    }
+
+    AmUInt64 AmplimixImpl::MixInterleaved(AmVoidPtr output, AmUInt64 frameCount)
+    {
+        AudioBuffer* mix = nullptr;
+        const AmUInt64 mixed = Mix(&mix, frameCount);
+
+        const PlaybackOutputFormat format = AMPLIMIX_LOAD_RELAXED(&_mixOutputFormat);
+        const AmUInt16 channels = GetOutputChannelCount();
+
+        if (mix == nullptr || mixed == 0)
+        {
+            OutputConverter::Silence(output, format, channels, frameCount);
+            return 0;
+        }
+
+        _outputConverter.Convert(*mix, output, format, channels, mixed);
+        return mixed;
     }
 
     AmUInt32 AmplimixImpl::StartVoice(SoundData* sound, const VoiceStartOptions& options, AmUInt32 id, AmUInt32 layer)
@@ -340,8 +387,19 @@ namespace SparkyStudios::Audio::Amplitude
         // The stream bookkeeping of the layer is published below; keep other game-side threads out meanwhile.
         std::lock_guard streamLock(_streamMutex);
 
-        // define a layer id
-        layer = layer == 0 ? ++_nextId : layer;
+        // Layers are handed out in turn, stepping over the ones long-lived voices still hold. 0 means "no layer".
+        if (layer == 0)
+        {
+            for (AmUInt32 i = 0; i < kAmplimixLayersCount && layer == 0; ++i)
+                if (const AmUInt32 next = ++_nextId; next != 0 && GetLayer(next)->slot.load(std::memory_order_acquire) == eLayerSlot::Free)
+                    layer = next;
+
+            if (layer == 0)
+            {
+                amLogError("Cannot start the voice: all %u mixer layers are in use.", kAmplimixLayersCount);
+                return 0;
+            }
+        }
 
         // skip 0 as it is special
         if (id == 0)
@@ -418,10 +476,14 @@ namespace SparkyStudios::Audio::Amplitude
                 "No active pipeline is set, this sound will not be rendered. Configure the Amplimix pipeline in the engine configuration.");
 
         // The layer is Free and not in the active list: the audio thread does not touch it until ActivateLayer runs.
-        lay->pipeline = _pipeline != nullptr ? _pipeline->CreateInstance(lay) : nullptr;
+        // The voice comes first: nodes ask the layer for its sample rate when they are created.
         lay->id = id;
         lay->snd = sound;
         lay->voice = voice;
+        lay->sceneBuffer = ampoolshared(eMemoryPoolKind_Amplimix, LayerSceneBuffer);
+        PublishLayerScene(lay);
+        lay->scene = &lay->sceneBuffer->scenes.Read();
+        lay->pipeline = _pipeline != nullptr ? _pipeline->CreateInstance(lay) : nullptr;
         lay->start = 0;
         lay->end = sound->length;
         lay->currentSpeed = static_cast<AmReal32>(settings.speed);
@@ -455,11 +517,16 @@ namespace SparkyStudios::Audio::Amplitude
                 static_cast<AmUInt32>(sourceChannels), static_cast<AmUInt32>(outputChannels));
 
             lay->pipeline = nullptr;
+            lay->scene = nullptr;
+            lay->sceneBuffer = nullptr;
             lay->snd = nullptr;
             lay->voice = nullptr;
             ampooldelete(eMemoryPoolKind_Amplimix, Voice, voice);
             return 0;
         }
+
+        if (lay->pipeline != nullptr)
+            static_cast<PipelineInstanceImpl*>(lay->pipeline.get())->PrepareScene(*lay->scene);
 
         // Streamed sounds: take the decoder and plan the first stream. Nothing below this point can fail.
         StreamSource* stream = nullptr;
@@ -471,6 +538,8 @@ namespace SparkyStudios::Audio::Amplitude
                 amLogError("Cannot start the streamed sound on layer %u: it has no decoder.", layer);
 
                 lay->pipeline = nullptr;
+                lay->scene = nullptr;
+                lay->sceneBuffer = nullptr;
                 lay->snd = nullptr;
                 lay->voice = nullptr;
                 ampooldelete(eMemoryPoolKind_Amplimix, Voice, voice);
@@ -557,10 +626,53 @@ namespace SparkyStudios::Audio::Amplitude
     AmUInt16 AmplimixImpl::GetOutputChannelCount() const
     {
         // No driver has called UpdateDevice yet: the output is stereo until the device reports its own layout.
-        if (_device.mRequestedOutputChannels == PlaybackOutputChannels::Default)
-            return 2;
+        const PlaybackOutputChannels channels = AMPLIMIX_LOAD_RELAXED(&_mixOutputChannels);
+        return channels == PlaybackOutputChannels::Default ? 2 : static_cast<AmUInt16>(channels);
+    }
 
-        return static_cast<AmUInt16>(_device.mRequestedOutputChannels);
+    void AmplimixImpl::PublishScene(AmUInt32 id, AmUInt32 layer)
+    {
+        auto* lay = GetLayer(layer);
+
+        if (lay->slot.load(std::memory_order_acquire) != eLayerSlot::Live || id != lay->id || lay->releaseRequested)
+            return;
+
+        PublishLayerScene(lay);
+    }
+
+    static void FillLayerScene(const AmplimixLayerImpl* lay, LayerScene& scene)
+    {
+        // A sound without a channel has no scene: everything in it stays invalid.
+        const RealChannel* channel = lay->snd->sound != nullptr ? lay->snd->sound->GetRealChannel() : nullptr;
+        if (channel != nullptr && channel->GetParentChannelState() != nullptr)
+            channel->GetParentChannelState()->FillScene(scene);
+    }
+
+    /// Frees the instance pipelines that were detached and that the audio thread has let go of.
+    static void ReleaseDetachedPipelines(AmplimixLayerImpl* lay)
+    {
+        std::erase_if(
+            lay->pipelineEntries,
+            [](const AmplimixLayerImpl::InstancePipelineEntry& entry)
+            {
+                return entry.instanceId == kAmInvalidObjectId && entry.pipeline.use_count() == 1;
+            });
+    }
+
+    void AmplimixImpl::PublishLayerScene(AmplimixLayerImpl* lay)
+    {
+        LayerScene& scene = lay->sceneBuffer->scenes.Write();
+        FillLayerScene(lay, scene);
+
+        if (lay->pipeline != nullptr)
+            static_cast<PipelineInstanceImpl*>(lay->pipeline.get())->PrepareScene(scene);
+
+        ReleaseDetachedPipelines(lay);
+
+        for (const auto& entry : lay->pipelineEntries)
+            static_cast<PipelineInstanceImpl*>(entry.pipeline.get())->PrepareScene(scene);
+
+        lay->sceneBuffer->scenes.Publish();
     }
 
     bool AmplimixImpl::SetObstruction(AmUInt32 id, AmUInt32 layer, AmReal32 obstruction)
@@ -686,6 +798,9 @@ namespace SparkyStudios::Audio::Amplitude
         auto* lay = GetLayer(layer);
         const AmUInt64 frames = lay->pipelineFrames;
 
+        // Many instances can come and go within a frame.
+        ReleaseDetachedPipelines(lay);
+
         // Created and configured on the game thread, so the audio thread is never blocked by it. Configuring here, with
         // the sound's channels in and the output layout out, keeps the first Execute() from allocating.
         std::shared_ptr<PipelineInstance> pipeline = _pipeline->CreateInstance(lay);
@@ -703,6 +818,15 @@ namespace SparkyStudios::Audio::Amplitude
         if (lay->id != id || lay->slot.load(std::memory_order_acquire) != eLayerSlot::Live)
             return false;
 
+        {
+            // It may be mixed before the next frame prepares it.
+            LayerScene scene;
+            FillLayerScene(lay, scene);
+            static_cast<PipelineInstanceImpl*>(pipeline.get())->PrepareScene(scene);
+        }
+
+        lay->pipelineEntries.push_back({ instanceId, pipeline });
+
         PushCommand(
             { [lay, id, instanceId, pipeline]() -> bool
               {
@@ -710,6 +834,7 @@ namespace SparkyStudios::Audio::Amplitude
                       return true;
 
                   AM_UNUSED(lay->instancePipelines->Attach(instanceId, pipeline));
+                  AMPLIMIX_STORE(&lay->instancePipelineCount, lay->instancePipelines->GetSize());
                   return true;
               } });
 
@@ -724,14 +849,19 @@ namespace SparkyStudios::Audio::Amplitude
         if (lay->id != id || lay->slot.load(std::memory_order_acquire) != eLayerSlot::Live)
             return false;
 
+        for (auto& entry : lay->pipelineEntries)
+            if (entry.instanceId == instanceId)
+                entry.instanceId = kAmInvalidObjectId;
+
         PushCommand(
             { [lay, id, instanceId]() -> bool
               {
                   if (!IsLiveForCommand(lay, id) || lay->instancePipelines == nullptr)
                       return true;
 
-                  // Released at the end of this command, after the mix.
+                  // The game thread frees it once this reference is gone, see ReleaseDetachedPipelines().
                   AM_UNUSED(lay->instancePipelines->Detach(instanceId));
+                  AMPLIMIX_STORE(&lay->instancePipelineCount, lay->instancePipelines->GetSize());
                   return true;
               } });
 
@@ -741,10 +871,10 @@ namespace SparkyStudios::Audio::Amplitude
     AmSize AmplimixImpl::GetInstancePipelineCount(AmUInt32 id, AmUInt32 layer) const
     {
         const AmplimixLayerImpl& lay = _layers[layer & kAmplimixLayersMask];
-        if (lay.id != id || lay.slot.load(std::memory_order_acquire) != eLayerSlot::Live || lay.instancePipelines == nullptr)
+        if (lay.id != id || lay.slot.load(std::memory_order_acquire) != eLayerSlot::Live)
             return 0;
 
-        return lay.instancePipelines->GetSize();
+        return AMPLIMIX_LOAD(&lay.instancePipelineCount);
     }
 
     bool AmplimixImpl::PinLayer(AmUInt32 id, AmUInt32 layer)
@@ -951,8 +1081,18 @@ namespace SparkyStudios::Audio::Amplitude
             return false;
         }
 
+        // Deleted last, without the lock: it may release a sound, which halts the channels that still play it.
+        AmUniquePtr<SoundInstance, eMemoryPoolKind_Amplimix> sound;
+
         {
             std::lock_guard streamLock(_streamMutex);
+
+            if (layer->snd != nullptr)
+            {
+                sound = std::move(layer->snd->sound);
+                layer->snd = nullptr;
+            }
+
             layer->Destroy();
         }
 
@@ -1534,7 +1674,9 @@ namespace SparkyStudios::Audio::Amplitude
             for (AmUInt32 i = 0; i < event.count; ++i)
             {
                 IncrementSoundLoopCount(sound);
-                if (owned)
+
+                // A callback may give the channel to another sound.
+                if (owned && channelState->GetRealChannel().OwnsMixerLayer(event.layer, sound))
                     channelState->Trigger(eChannelEvent_Loop);
             }
             break;
@@ -1552,7 +1694,7 @@ namespace SparkyStudios::Audio::Amplitude
 
         case eVoiceEventKind::Ended:
             if (owned)
-                HandleVoiceEnded(layer, channelState);
+                HandleVoiceEnded(layer, event.layer, channelState);
             break;
 
         case eVoiceEventKind::Finished:
@@ -1571,37 +1713,39 @@ namespace SparkyStudios::Audio::Amplitude
         }
     }
 
-    void AmplimixImpl::HandleVoiceEnded(AmplimixLayerImpl* layer, ChannelInternalState* channelState)
+    void AmplimixImpl::HandleVoiceEnded(AmplimixLayerImpl* layer, AmUInt32 mixerLayerId, ChannelInternalState* channelState)
     {
         const SoundInstance* sound = layer->snd->sound.get();
         amLogDebug("Ended sound: '%s'.", sound->GetSound()->GetName().c_str());
 
+        // PlayAll collections chain the next sound, switch containers end with their last one, everything else with its sound.
         const bool stopping = _engineState != nullptr && _engineState->stopping.load(std::memory_order_acquire);
-        if (stopping || sound->GetSettings().m_kind != SoundKind::Contained)
-        {
-            channelState->Trigger(eChannelEvent_End);
-            channelState->HaltInternal();
-            return;
-        }
+        const CollectionImpl* collection = channelState->GetCollection();
+        const bool playsAll = collection != nullptr && collection->GetDefinition()->play_mode() == CollectionPlayMode_PlayAll;
 
-        // PlayAll collections chain the next sound; PlayOne ones do nothing here.
-        const CollectionImpl* collection = sound->GetCollection();
-        AMPLITUDE_ASSERT(collection != nullptr); // Should always have a collection for contained sound instances.
-        if (collection->GetDefinition()->play_mode() != CollectionPlayMode_PlayAll)
-            return;
-
+        // A layer on its way out (a switch change, a demotion) ends alone: the channel goes on without it.
         RealChannel& realChannel = channelState->GetRealChannel();
-        realChannel.MarkAsPlayed(sound->GetSound());
-        if (realChannel.AllSoundsHasPlayed())
+        if (!stopping && (playsAll || channelState->GetSwitchContainer() != nullptr) && realChannel.IsLayerStopping(mixerLayerId))
+            return;
+
+        if (!stopping && channelState->GetSwitchContainer() != nullptr && realChannel.HasOtherLayer(mixerLayerId))
+            return realChannel.StopMixerLayer(mixerLayerId);
+
+        if (playsAll && !stopping)
         {
+            realChannel.MarkAsPlayed(sound->GetSound());
+            if (!realChannel.AllSoundsHasPlayed() && (!channelState->PrepareNextSound(mixerLayerId) || channelState->Play()))
+                return;
+
             realChannel.ClearPlayedSounds();
-            channelState->Trigger(eChannelEvent_End);
-            channelState->HaltInternal();
         }
 
-        // Play the collection again only if the channel is still playing: not while it fades toward a stop.
-        if (!channelState->IsFadingOutToStopped() && realChannel.Playing())
-            channelState->Play();
+        const AmUInt64 stateId = channelState->GetChannelStateId();
+        channelState->Trigger(eChannelEvent_End);
+
+        // A callback may give the channel to another sound.
+        if (channelState->GetChannelStateId() == stateId)
+            channelState->HaltInternal();
     }
 
     static thread_local bool tl_insideAudioMutex = false;
@@ -1793,14 +1937,9 @@ namespace SparkyStudios::Audio::Amplitude
             // Clear per-block caches before the next instance. A per-instance pipeline keeps its DSP state; the shared
             // pipeline is reset between instances.
             if (instancePipeline != nullptr)
-            {
                 instancePipeline->Reset();
-                layer->ResetRoomUpdateFlag();
-            }
             else
-            {
                 layer->ResetPipeline();
-            }
         }
 
         // Every instance mixed through a copy of the layer ramp; advance it once for this block.
@@ -1967,6 +2106,10 @@ namespace SparkyStudios::Audio::Amplitude
         pipeline = nullptr;
         instancePipelines = nullptr;
         instanceStreams = nullptr;
+        instancePipelineCount.store(0, std::memory_order_relaxed);
+        pipelineEntries.clear();
+        scene = nullptr;
+        sceneBuffer = nullptr;
 
         if (snd != nullptr)
         {
@@ -1988,18 +2131,6 @@ namespace SparkyStudios::Audio::Amplitude
         // The pipeline can be nullptr if the sound is being destroyed on another thread
         if (pipeline != nullptr)
             pipeline->Reset();
-
-        ResetRoomUpdateFlag();
-    }
-
-    void AmplimixLayerImpl::ResetRoomUpdateFlag()
-    {
-        // Clear room update flag to allow re-initialization for next processing pass
-        // This is important for per-instance processing in separate mode, where each
-        // instance may be in a different room and requires independent room handling
-        const Room& room = GetRoom();
-        if (room.Valid())
-            room.GetState()->SetWasUpdated(false);
     }
 
     AmUInt32 AmplimixLayerImpl::GetId() const
@@ -2071,13 +2202,10 @@ namespace SparkyStudios::Audio::Amplitude
 
     AmVector3 AmplimixLayerImpl::GetLocation() const
     {
-        if (snd == nullptr || snd->sound == nullptr)
-            return kVector3Zero;
-
         if (processingInstance && currentInstanceIndex < instanceData.size())
             return instanceData[currentInstanceIndex].location;
 
-        return snd->sound->GetChannel().GetLocation();
+        return scene != nullptr ? scene->location : kVector3Zero;
     }
 
     namespace
@@ -2100,31 +2228,40 @@ namespace SparkyStudios::Audio::Amplitude
         return GetFollowedOrientation(*this);
     }
 
+    // The handles below name the copies of the scene. Handles are never const, but nothing writes through these.
     Entity AmplimixLayerImpl::GetEntity() const
     {
-        if (snd == nullptr || snd->sound == nullptr)
-            return Entity(nullptr);
-
-        return snd->sound->GetChannel().GetEntity();
+        return scene != nullptr ? Entity(const_cast<EntityInternalState*>(&scene->entity)) : Entity();
     }
 
     Listener AmplimixLayerImpl::GetListener() const
     {
-        if (snd == nullptr || snd->sound == nullptr)
-            return Listener(nullptr);
+        return scene != nullptr ? Listener(const_cast<ListenerInternalState*>(&scene->listener)) : Listener();
+    }
 
-        return snd->sound->GetChannel().GetListener();
+    Room AmplimixLayerImpl::GetSceneRoom(AmUInt32 index) const
+    {
+        return index != LayerScene::kNoRoom ? Room(const_cast<RoomInternalState*>(&scene->rooms[index].state)) : Room();
+    }
+
+    AmUInt32 AmplimixLayerImpl::GetCurrentRoomIndex() const
+    {
+        if (scene == nullptr)
+            return LayerScene::kNoRoom;
+
+        return processingInstance && currentInstanceIndex < scene->instanceRooms.size() ? scene->instanceRooms[currentInstanceIndex]
+                                                                                        : scene->channelRoom;
     }
 
     Room AmplimixLayerImpl::GetRoom() const
     {
-        if (snd == nullptr || snd->sound == nullptr)
-            return Room(nullptr);
+        return GetSceneRoom(GetCurrentRoomIndex());
+    }
 
-        if (processingInstance && currentInstanceIndex < instanceData.size())
-            return instanceData[currentInstanceIndex].room;
-
-        return snd->sound->GetChannel().GetRoom();
+    AmReal32 AmplimixLayerImpl::GetRoomGain() const
+    {
+        const AmUInt32 index = GetCurrentRoomIndex();
+        return index != LayerScene::kNoRoom ? scene->rooms[index].gain : 0.0f;
     }
 
     Channel AmplimixLayerImpl::GetChannel() const
@@ -2220,9 +2357,8 @@ namespace SparkyStudios::Audio::Amplitude
         if (snd == nullptr || snd->sound == nullptr || voice == nullptr)
             return 0;
 
-        // Source rate times the playback ratio (source rate / output rate x speed).
-        const AmReal64 rate = snd->format.GetSampleRate();
-        return static_cast<AmUInt32>(rate * (rate / voice->GetOutputRate()) * currentSpeed);
+        // The voice already resampled the sound: the pipeline always processes audio at the output rate.
+        return static_cast<AmUInt32>(voice->GetOutputRate());
     }
 
     bool AmplimixLayerImpl::IsMultiPosition() const
@@ -2264,10 +2400,7 @@ namespace SparkyStudios::Audio::Amplitude
 
     Room AmplimixLayerImpl::GetInstanceRoom(AmSize index) const
     {
-        if (index >= instanceData.size())
-            return Room();
-
-        return instanceData[index].room;
+        return scene != nullptr && index < scene->instanceRooms.size() ? GetSceneRoom(scene->instanceRooms[index]) : Room();
     }
 
     AmReal32 AmplimixLayerImpl::GetInstanceWeight(AmSize index) const
@@ -2337,7 +2470,7 @@ namespace SparkyStudios::Audio::Amplitude
             blendedOcclusion);
     }
 
-    void AmplimixLayerImpl::UpdateInstanceData()
+    void AmplimixLayerImpl::UpdateScene()
     {
         previousInstanceData.clear();
         previousInstanceData.swap(instanceData);
@@ -2348,15 +2481,12 @@ namespace SparkyStudios::Audio::Amplitude
         hasBlendedObstruction = false;
         hasBlendedOcclusion = false;
 
-        if (snd == nullptr || snd->sound == nullptr)
+        // Unchanged until the next call, however many scenes the game thread publishes meanwhile.
+        scene = &sceneBuffer->scenes.Read();
+        if (scene->instances == nullptr)
             return;
 
-        const auto& channel = snd->sound->GetChannel();
-        if (!channel.Valid())
-            return;
-
-        // The only read of the channel: the snapshot, which stays unchanged until the next block.
-        const ChannelInstanceSnapshot& snapshot = channel.GetState()->AcquireInstanceSnapshot();
+        const ChannelInstanceSnapshot& snapshot = *scene->instances;
 
         instancingEnabled = snapshot.instancingEnabled;
         instancingMode = snapshot.instancingMode;

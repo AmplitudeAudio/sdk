@@ -64,7 +64,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             }
 
             const std::string bank = ReadText(paths.project / "soundbanks" / "fidelity.json");
-            for (const char* list : { "switch_containers", "collections", "events", "attenuators", "switches", "effects" })
+            for (const char* list : { "events", "attenuators", "effects" })
                 AM_EXPECT(bank.find("\"" + std::string(list) + "\":[]") != std::string::npos);
 
             // The glide sound's pitch and the spread sweep's spread come from these RTPCs, so the bank's list is not empty.

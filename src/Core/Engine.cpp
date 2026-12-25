@@ -25,6 +25,7 @@
 
 #include <SparkyStudios/Audio/Amplitude/Amplitude.h>
 
+#include <Core/DefinitionVerifier.h>
 #include <Core/Engine.h>
 #include <Core/EngineInternalState.h>
 #include <Core/Event.h>
@@ -168,26 +169,26 @@ namespace SparkyStudios::Audio::Amplitude
 
     std::set<AmOsString> EngineImpl::_pluginSearchPaths = {};
 
-    class LoadSoundBankTask final : public Thread::PoolTask
+    /// Loads the sound files of a bank. It is given the sounds, so that it never looks into the maps of the engine: the
+    /// game thread may be loading another bank into them. The engine waits for it before it unloads any sound.
+    class LoadSoundFilesTask final : public Thread::PoolTask
     {
     public:
-        explicit LoadSoundBankTask(SoundBank* soundBank)
+        LoadSoundFilesTask(std::vector<SoundImpl*> sounds, std::shared_ptr<const FileSystem> fileSystem)
             : PoolTask()
-            , _soundBank(soundBank)
+            , _sounds(std::move(sounds))
+            , _fileSystem(std::move(fileSystem))
         {}
 
         void Work() override
         {
-            _soundBank->LoadSoundFiles(amEngine);
-        }
-
-        bool Ready() override
-        {
-            return _soundBank != nullptr;
+            for (SoundImpl* sound : _sounds)
+                sound->Load(_fileSystem);
         }
 
     private:
-        SoundBank* _soundBank = nullptr;
+        std::vector<SoundImpl*> _sounds;
+        std::shared_ptr<const FileSystem> _fileSystem;
     };
 
     bool LoadFile(const std::shared_ptr<File>& file, AmString* dest)
@@ -233,7 +234,13 @@ namespace SparkyStudios::Audio::Amplitude
     {
         ChannelList& channels = entity->GetPlayingSoundList();
         for (auto it = channels.begin(); it != channels.end();)
-            (it++)->SetEntity(Entity());
+        {
+            ChannelInternalState& channel = *it++;
+            channel.SetEntity(Entity());
+
+            // The sound finishes where the entity was.
+            channel.SetLocation(entity->GetLocation());
+        }
     }
 
     void DetachPlayingSounds(ListenerInternalState* listener)
@@ -250,67 +257,21 @@ namespace SparkyStudios::Audio::Amplitude
             (it++)->SetRoom(Room());
     }
 
-    /**
-     * @brief Waits until the voices of halted channels finished rendering.
-     *
-     * Halt() only posts a de-clicked stop: until the fade ends, the voice still reads the channel's state and its sound
-     * objects, so neither may be recycled before. The caller holds the frame thread out, so finished layers are
-     * forgotten here. One deadline bounds the wait for an engine that is not mixing (e.g. a stopped device).
-     *
-     * @return @c true when no voice of these channels is sounding anymore.
-     */
-    bool DrainHaltedChannels(const std::shared_ptr<EngineInternalState>& state, const std::vector<ChannelInternalState*>& channels)
-    {
-        constexpr std::chrono::milliseconds kDrainTimeout(2000);
-
-        const auto deadline = std::chrono::steady_clock::now() + kDrainTimeout;
-        const auto sounding = [&channels]()
-        {
-            return std::ranges::any_of(
-                channels,
-                [](const ChannelInternalState* channel)
-                {
-                    return channel->GetRealChannel().HasSoundingLayers();
-                });
-        };
-
-        while (sounding())
-        {
-            if (std::chrono::steady_clock::now() > deadline)
-            {
-                amLogWarning("Timed out waiting for the voices of an unloaded sound to finish.");
-                return false;
-            }
-
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-
-            // The caller holds the frame thread out, so nothing else forgets a finished layer: do what a frame would.
-            state->mixer.DispatchVoiceEvents();
-        }
-
-        return true;
-    }
-
-    /// Halts the channels whose object matches, waits for their voices to finish, then recycles them.
+    /// Stops the channels whose object matches and recycles them. Their voices fade out on their own: what a voice reads
+    /// belongs to it, or is kept alive by its sound instance.
     template<typename Matches>
     void HaltAndRecycleChannels(const std::shared_ptr<EngineInternalState>& state, Matches&& matches)
     {
-        std::vector<ChannelInternalState*> halted;
-        for (auto& channel : state->playing_channel_list)
+        PriorityList& channels = state->playing_channel_list;
+        for (auto it = channels.begin(); it != channels.end();)
         {
+            ChannelInternalState& channel = *it++;
             if (!matches(channel))
                 continue;
 
-            channel.Halt();
-            halted.push_back(&channel);
+            channel.Evict(state->owed_channel_events);
+            InsertIntoFreeList(state, &channel);
         }
-
-        if (halted.empty())
-            return;
-
-        DrainHaltedChannels(state, halted);
-        for (ChannelInternalState* channel : halted)
-            InsertIntoFreeList(state, channel);
     }
 
     void DereferenceSound(const std::shared_ptr<EngineInternalState>& state, AmSoundID id)
@@ -376,6 +337,10 @@ namespace SparkyStudios::Audio::Amplitude
         {
             if (it->second->GetRefCounter()->Decrement() == 0)
             {
+                for (auto&& environment : state->environment_list)
+                    if (environment.GetEffect() == it->second.get())
+                        environment.SetEffect(static_cast<const Effect*>(nullptr));
+
                 it->second->ReleaseReferences(state);
                 state->effect_map.erase(it);
             }
@@ -410,12 +375,18 @@ namespace SparkyStudios::Audio::Amplitude
     {
         if (const auto it = state->rtpc_map.find(id); it != state->rtpc_map.end())
         {
-            if (it->second->GetRefCounter()->Decrement() == 0)
-            {
-                it->second->ReleaseReferences(state);
-                state->rtpc_map.erase(it);
-            }
+            it->second->GetRefCounter()->Decrement();
         }
+    }
+
+    void ReleaseUnusedRtpcs(const std::shared_ptr<EngineInternalState>& state)
+    {
+        std::erase_if(
+            state->rtpc_map,
+            [](const auto& item)
+            {
+                return item.second->GetRefCounter()->GetCount() == 0 && item.second.use_count() == 1;
+            });
     }
 
     void DereferenceEvent(const std::shared_ptr<EngineInternalState>& state, AmEventID id)
@@ -1060,6 +1031,13 @@ namespace SparkyStudios::Audio::Amplitude
             return false;
         }
 
+        if (!VerifyDefinition<EngineConfigDefinition>(_configSrc))
+        {
+            amLogError("Invalid audio config file at path '" AM_OS_CHAR_FMT "'.", _configFilePath.c_str());
+            _configSrc.clear();
+            return false;
+        }
+
         return Initialize(GetEngineConfigDefinition());
     }
 
@@ -1206,7 +1184,7 @@ namespace SparkyStudios::Audio::Amplitude
 
         // Load the audio buses.
         if (const AmOsString& busesFilePath = AM_STRING_TO_OS_STRING(config->buses_file()->c_str());
-            !LoadFile(_fs->OpenFile(busesFilePath), &_state->buses_source))
+            !LoadFile(_fs->OpenFile(busesFilePath), &_state->buses_source) || !VerifyDefinition<BusDefinitionList>(_state->buses_source))
         {
             amLogCritical("Could not load audio bus file.");
             Deinitialize();
@@ -1314,6 +1292,9 @@ namespace SparkyStudios::Audio::Amplitude
 
         _state->stopping = true;
 
+        // The files not being loaded yet are not needed anymore.
+        _soundLoaderThreadPool.reset(nullptr);
+
         _state->mixer.Wait();
 
         // Stop all sounds
@@ -1368,6 +1349,13 @@ namespace SparkyStudios::Audio::Amplitude
 
         // Release the registered tags
         _state->tag_registry.Clear();
+
+        // Callbacks queued while the engine was paused never ran, and point into the state released below.
+        std::function<void(AmTime)> dropped;
+        while (_nextFrameCallbacks.TryDequeue(dropped))
+        {}
+
+        _defaultListener = nullptr;
 
         _state.reset();
         _audioDriver.reset();
@@ -1426,14 +1414,18 @@ namespace SparkyStudios::Audio::Amplitude
                 _state->sound_bank_map[id] = std::move(soundBank);
                 outID = id;
             }
-            else if (findIt != _state->sound_bank_id_map.end())
+            else
             {
-                _state->sound_bank_id_map.erase(findIt);
+                ReleaseUnusedRtpcs(_state);
+
+                if (findIt != _state->sound_bank_id_map.end())
+                    _state->sound_bank_id_map.erase(findIt);
             }
         }
         else
         {
-            _state->sound_bank_map[findIt->second]->GetRefCounter()->Increment();
+            outID = findIt->second;
+            _state->sound_bank_map[outID]->GetRefCounter()->Increment();
         }
 
         return success;
@@ -1449,6 +1441,9 @@ namespace SparkyStudios::Audio::Amplitude
     {
         outID = kAmInvalidObjectId;
         bool success = true;
+
+        if (!VerifyDefinition<SoundBankDefinition>(ptr, size))
+            return false;
 
         const auto* soundBankDefinition = Amplitude::GetSoundBankDefinition(ptr);
         const AmOsString filename = AM_STRING_TO_OS_STRING(soundBankDefinition->name()->str());
@@ -1470,12 +1465,16 @@ namespace SparkyStudios::Audio::Amplitude
             }
             else
             {
-                _state->sound_bank_id_map.erase(findIt);
+                ReleaseUnusedRtpcs(_state);
+
+                if (findIt != _state->sound_bank_id_map.end())
+                    _state->sound_bank_id_map.erase(findIt);
             }
         }
         else
         {
-            _state->sound_bank_map[findIt->second]->GetRefCounter()->Increment();
+            outID = findIt->second;
+            _state->sound_bank_map[outID]->GetRefCounter()->Increment();
         }
 
         return success;
@@ -1503,15 +1502,20 @@ namespace SparkyStudios::Audio::Amplitude
         }
         else if (findIt->second->GetRefCounter()->Decrement() == 0)
         {
+            WaitForSoundFiles();
+
             std::lock_guard lock(_frameThreadMutex);
 
             findIt->second->Deinitialize(this);
-            _state->sound_bank_map.erase(id);
+            _state->sound_bank_map.erase(findIt);
+            ReleaseUnusedRtpcs(_state);
         }
     }
 
     void EngineImpl::UnloadSoundBanks()
     {
+        WaitForSoundFiles();
+
         std::lock_guard lock(_frameThreadMutex);
 
         std::vector<AmBankID> idsToDelete;
@@ -1528,6 +1532,8 @@ namespace SparkyStudios::Audio::Amplitude
 
         for (const auto id : idsToDelete)
             _state->sound_bank_map.erase(id);
+
+        ReleaseUnusedRtpcs(_state);
     }
 
     void EngineImpl::EnsureSoundBankLoaded(const AmOsString& filename)
@@ -1594,9 +1600,15 @@ namespace SparkyStudios::Audio::Amplitude
 
         for (const auto& bank : _state->sound_bank_map | std::views::values)
         {
-            auto task = ampoolshared(eMemoryPoolKind_Engine, LoadSoundBankTask, bank.get());
-            _soundLoaderThreadPool->AddTask(task);
+            if (std::vector<SoundImpl*> sounds = bank->TakePendingSounds(); !sounds.empty())
+                _soundLoaderThreadPool->AddTask(ampoolshared(eMemoryPoolKind_Engine, LoadSoundFilesTask, std::move(sounds), _fs));
         }
+    }
+
+    void EngineImpl::WaitForSoundFiles()
+    {
+        while (!TryFinalizeLoadSoundFiles())
+            Thread::Sleep(1);
     }
 
     bool EngineImpl::TryFinalizeLoadSoundFiles()
@@ -1759,18 +1771,44 @@ namespace SparkyStudios::Audio::Amplitude
             *pitch *= channel->GetDopplerFactor(listener->GetId());
     }
 
+    // The gain a sound object has at the given distance of its listener, for its audibility. The shape of its attenuation is
+    // left out: the audio thread moves it to each sound it evaluates.
+    static AmReal32 CalculateDistanceGain(const SoundObject& object, const ListenerInternalState* listener, const AmVector3& location)
+    {
+        const Attenuation* attenuation = object.GetAttenuation();
+        if (attenuation == nullptr || listener == nullptr || object.GetSpatialization() == eSpatialization_None)
+            return 1.0f;
+
+        const AmReal32 distance = Length(Sub(location, listener->GetLocation()));
+        return distance < attenuation->GetMaxDistance() ? attenuation->GetGainCurve().Get(distance) : 0.0f;
+    }
+
+    // Same for a channel. One with several instances is as important as its closest one.
+    static AmReal32 CalculateDistanceGain(
+        const SoundObject& object, const ListenerInternalState* listener, const ChannelInternalState& channel)
+    {
+        if (!channel.IsInstancingEnabled() || channel.GetInstanceCount() == 0)
+            return CalculateDistanceGain(object, listener, channel.GetLocation());
+
+        AmReal32 gain = 0.0f;
+        for (const auto& instance : channel.GetInstances())
+            gain = AM_MAX(gain, CalculateDistanceGain(object, listener, instance.GetLocation()));
+
+        return gain;
+    }
+
     // Given the priority of a node, and the list of ChannelInternalStates sorted descending
     // by priority, find the location in the list where the node should be inserted before.
     // Incumbents with equal priority are preserved ahead of the new node. If the node
     // is highest priority, this returns begin(). If it is lower than or equal to the lowest
     // active sound, this returns end().
-    PriorityList::iterator FindInsertionPoint(PriorityList* list, const AmReal32 priority)
+    PriorityList::iterator FindInsertionPoint(PriorityList* list, const ChannelPriority& priority)
     {
         PriorityList::reverse_iterator it;
 
         for (it = list->rbegin(); it != list->rend(); ++it)
         {
-            if (const AmReal32 p = it->Priority(); p >= priority)
+            if (it->Priority() >= priority)
                 break;
         }
 
@@ -1788,7 +1826,8 @@ namespace SparkyStudios::Audio::Amplitude
     // that your channel can at least be tracked.
     //
     // If there are no real or virtual channels, evict the lowest priority playing sound
-    // if the new sound has strictly higher priority.
+    // if the new sound has strictly higher priority. The events the evicted sound still
+    // has to fire are added to owedEvents.
     //
     // If the node you are trying to insert has lower or equal priority compared to the lowest
     // playing sound, do nothing and return a nullptr.
@@ -1797,7 +1836,8 @@ namespace SparkyStudios::Audio::Amplitude
         PriorityList* list,
         FreeList* realChannelFreeList,
         FreeList* virtualChannelFreeList,
-        const bool paused)
+        const bool paused,
+        std::vector<OwedChannelEvent>& owedEvents)
     {
         ChannelInternalState* newChannel = nullptr;
         // Grab a free ChannelInternalState if there is one and the engine is not
@@ -1820,14 +1860,11 @@ namespace SparkyStudios::Audio::Amplitude
             // If there are no free channels, and the new sound is strictly higher priority
             // than the lowest priority sound, evict the lowest priority sound.
             newChannel = &list->back();
-            newChannel->Halt();
+            if (&*insertionPoint == newChannel)
+                ++insertionPoint;
 
-            // Move it to a new spot in the list if it needs to be moved.
-            if (&*insertionPoint != newChannel)
-            {
-                list->pop_back();
-                list->insert(insertionPoint, *newChannel);
-            }
+            newChannel->Evict(owedEvents);
+            list->insert(insertionPoint, *newChannel);
         }
 
         return newChannel;
@@ -2001,7 +2038,7 @@ namespace SparkyStudios::Audio::Amplitude
     void EngineImpl::StopAll() const
     {
         for (auto&& channel : _state->channel_state_memory)
-            if (channel.Valid())
+            if (channel.IsAlive())
                 channel.Halt();
     }
 
@@ -2737,6 +2774,19 @@ namespace SparkyStudios::Audio::Amplitude
 
         _state->paused = pause;
 
+        // The game may have moved its objects in the meantime, which would all count as the movement of a single frame.
+        if (!pause)
+        {
+            for (auto&& entity : _state->entity_list)
+                entity.RestartMotion();
+
+            for (auto&& listener : _state->listener_list)
+                listener.RestartMotion();
+
+            for (auto&& channel : _state->playing_channel_list)
+                channel.RestartMotion();
+        }
+
         for (PriorityList& list = _state->playing_channel_list; auto&& state : list)
         {
             if (!state.Paused() && state.IsReal())
@@ -2766,6 +2816,11 @@ namespace SparkyStudios::Audio::Amplitude
     void EraseFinishedSounds(const std::shared_ptr<EngineInternalState>& state)
     {
         PriorityList& list = state->playing_channel_list;
+
+        // Taken out first: a callback may call Play(), which can evict another channel.
+        // The channels of these events play something else now, so there is none to give to the callbacks.
+        for (const OwedChannelEvent& listener : std::exchange(state->owed_channel_events, {}))
+            listener->Call(nullptr);
 
         // Events whose next-frame callback could not be queued fire here. They run before the list is walked: a callback
         // may call Play() on a full pool, which can evict a channel and would disturb the iteration below.
@@ -2802,45 +2857,26 @@ namespace SparkyStudios::Audio::Amplitude
         AmReal32 gain;
         AmReal32 pitch;
 
-        bool isEntityScope = false;
-
         // Find the best listener for this channel.
         ListenerInternalState* listener =
             FindBestListener(state->listener_list, channel->GetLocation(), state->listener_fetch_mode, &state->listenerCache);
 
-        if (const SwitchContainer* switchContainer = channel->GetSwitchContainer(); switchContainer != nullptr)
-        {
-            CalculateGainAndPitch(
-                &gain, &pitch, listener, nullptr, switchContainer->GetGain().GetValue(), switchContainer->GetPitch().GetValue(),
-                switchContainer->GetBus().GetState(), switchContainer->GetSpatialization(), channel->GetUserGain());
+        const SoundObject* object = channel->GetPlayingObject();
+        AMPLITUDE_ASSERT(object != nullptr);
+        if (object == nullptr)
+            return;
 
-            isEntityScope = switchContainer->GetScope() == eScope_Entity;
-        }
-        else if (const Collection* collection = channel->GetCollection(); collection != nullptr)
-        {
-            CalculateGainAndPitch(
-                &gain, &pitch, listener, nullptr, collection->GetGain().GetValue(), collection->GetPitch().GetValue(),
-                collection->GetBus().GetState(), collection->GetSpatialization(), channel->GetUserGain());
+        CalculateGainAndPitch(
+            &gain, &pitch, listener, channel, object->GetGain().GetValue(), object->GetPitch().GetValue(), object->GetBus().GetState(),
+            object->GetSpatialization(), channel->GetUserGain());
 
-            isEntityScope = collection->GetScope() == eScope_Entity;
-        }
-        else if (const Sound* sound = channel->GetSound(); sound != nullptr)
-        {
-            CalculateGainAndPitch(
-                &gain, &pitch, listener, nullptr, sound->GetGain().GetValue(), sound->GetPitch().GetValue(), sound->GetBus().GetState(),
-                sound->GetSpatialization(), channel->GetUserGain());
-
-            isEntityScope = sound->GetScope() == eScope_Entity;
-        }
-        else
-        {
-            AMPLITUDE_ASSERT(false);
-        }
+        const bool isEntityScope = object->GetScope() == eScope_Entity;
 
         if (isEntityScope)
             UpdateChannelRoom(channel, state);
 
         channel->SetGain(gain);
+        channel->UpdatePriority(CalculateDistanceGain(*object, listener, *channel));
         channel->SetPitch(pitch);
         channel->SetListener(Listener(listener));
     }
@@ -2852,8 +2888,11 @@ namespace SparkyStudios::Audio::Amplitude
     static void UpdateRealChannels(PriorityList* priorityList, FreeList* realFreeList, FreeList* virtualFreeList)
     {
         auto reverseIterator = priorityList->rbegin();
+        bool scanned = false; // no real channel is left below the current one
         for (auto state = priorityList->begin(); state != priorityList->end(); ++state)
         {
+            scanned = scanned || &*reverseIterator == &*state;
+
             // A channel the game paused while it was virtual stays virtual until it is resumed: it must not take a real
             // channel from a sound that is audible.
             if (!state->IsReal() && !state->Paused())
@@ -2872,17 +2911,21 @@ namespace SparkyStudios::Audio::Amplitude
 
                     state->Resume();
                 }
-                else if (&*reverseIterator != &*state)
+                else
                 {
+                    if (scanned)
+                        return;
+
                     // If there aren't any free channels, then scan from the back of the
                     // list for low priority real channels.
+                    const PriorityList::reverse_iterator currentChannel(state);
                     reverseIterator = std::find_if(
-                        reverseIterator, PriorityList::reverse_iterator(state),
+                        reverseIterator, currentChannel,
                         [](const ChannelInternalState& channel)
                         {
                             return channel.GetRealChannel().Valid();
                         });
-                    if (reverseIterator == priorityList->rend())
+                    if (reverseIterator == currentChannel)
                     {
                         // There is no more swapping that can be done. Return.
                         return;
@@ -2938,20 +2981,20 @@ namespace SparkyStudios::Audio::Amplitude
             rtpc->Update(delta);
 
         for (const auto& effect : _state->effect_map | std::views::values)
-            effect->Update();
+            effect->Update(delta);
 
         for (auto&& state : _state->listener_list)
-            state.Update();
+            state.Update(delta);
 
         for (auto&& state : _state->environment_list)
-            state.Update();
+            state.Update(delta);
 
         for (auto&& state : _state->room_list)
-            state.Update();
+            state.Update(delta);
 
         for (auto&& state : _state->entity_list)
         {
-            state.Update();
+            state.Update(delta);
 
             if (!_state->track_environments)
             {
@@ -2984,8 +3027,8 @@ namespace SparkyStudios::Audio::Amplitude
 
         if (_state->master_bus)
         {
-            const AmReal32 masterGain = _state->mute.load() ? 0.0f : _state->master_gain.load();
-            _state->master_bus->AdvanceFrame(delta, masterGain);
+            // The mixer applies the master gain.
+            _state->master_bus->AdvanceFrame(delta, _state->mute.load() ? 0.0f : 1.0f);
         }
 
         for (auto&& state : _state->playing_channel_list)
@@ -3017,6 +3060,10 @@ namespace SparkyStudios::Audio::Amplitude
 
             event->AdvanceFrame(delta);
         }
+
+        // The audio thread renders with what this frame settled on.
+        for (auto&& state : _state->playing_channel_list)
+            state.PublishScene();
 
         ++_state->current_frame;
         _state->mixer.FlushVoiceCommands();
@@ -3060,7 +3107,7 @@ namespace SparkyStudios::Audio::Amplitude
 
     AmUInt32 EngineImpl::GetAudioClockRate() const
     {
-        return _state->mixer.GetDeviceDescription().mRequestedOutputSampleRate;
+        return _state->mixer.GetOutputSampleRate();
     }
 
     const AmVersion* EngineImpl::Version() const
@@ -3244,6 +3291,30 @@ namespace SparkyStudios::Audio::Amplitude
 
 #pragma endregion
 
+    void EngineImpl::StartOnNextFrame(ChannelInternalState* channel, const char* kind, const AmString& name) const
+    {
+        channel->ExpectStart();
+
+        // If the engine is paused, the channel will be played later.
+        const auto start = [this, channel, stateId = channel->GetChannelStateId(), kind, name](AmTime)
+        {
+            // The channel may have been stopped and reused in between.
+            if (channel->GetChannelStateId() != stateId || channel->StartExpected())
+                return;
+
+            amLogError("Failed to play %s: %s.", kind, name.c_str());
+
+            // Error playing the sound, put it back in the free list. A voice that started and was discarded may still
+            // be in the mix being rendered: let that mix end before the channel state it reads is reset.
+            _state->mixer.Wait();
+            InsertIntoFreeList(_state, channel);
+        };
+
+        // A full callback queue would leave the channel pending forever: play it right away instead.
+        if (!OnNextFrame(start))
+            start(0.0);
+    }
+
     Channel EngineImpl::PlayScopedSwitchContainer(
         SwitchContainerHandle handle, const Entity& entity, const AmVector3& location, const AmReal32 userGain) const
     {
@@ -3264,7 +3335,7 @@ namespace SparkyStudios::Audio::Amplitude
         if (entity.Valid())
         {
             // Process the first entity update
-            entity.GetState()->Update();
+            entity.GetState()->Update(0.0);
         }
 
         // Find the best listener for this channel.
@@ -3277,13 +3348,16 @@ namespace SparkyStudios::Audio::Amplitude
         CalculateGainAndPitch(
             &gain, &pitch, listener, nullptr, handle->GetGain().GetValue(), handle->GetPitch().GetValue(), handle->GetBus().GetState(),
             handle->GetSpatialization(), userGain);
-        const AmReal32 priority = gain * handle->GetPriority().GetValue();
+        const AmReal32 distanceGain = CalculateDistanceGain(*handle, listener, isEntityScope ? entity.GetLocation() : location);
+        const ChannelPriority priority{ handle->GetPriority().GetValue(), gain * distanceGain };
+        // Reading the priorities clears the flags UpdateChannels() looks for.
+        _state->channelPriorityDirty = true;
         const auto insertionPoint = FindInsertionPoint(&_state->playing_channel_list, priority);
 
         // Decide which ChannelInternalState object to use.
         ChannelInternalState* newChannel = FindFreeChannelInternalState(
             insertionPoint, &_state->playing_channel_list, &_state->real_channel_free_list, &_state->virtual_channel_free_list,
-            _state->paused);
+            _state->paused, _state->owed_channel_events);
 
         // The channel could not be added to the list; not a high enough priority.
         if (newChannel == nullptr)
@@ -3305,29 +3379,15 @@ namespace SparkyStudios::Audio::Amplitude
             UpdateChannelRoom(newChannel, _state);
 
         newChannel->SetGain(gain);
+        newChannel->UpdatePriority(distanceGain);
         newChannel->SetPitch(pitch);
         newChannel->SetLocation(location);
         newChannel->SetListener(Listener(listener));
 
-        // Attempt to play the channel, if the engine is paused, the channel will be played later.
-        const auto playChannel = [this, newChannel, handle](AmTime delta)
-        {
-            if (!newChannel->Play())
-            {
-                amLogError("Failed to play switch container: %s.", handle->GetName().c_str());
+        const Channel channel(newChannel);
+        StartOnNextFrame(newChannel, "switch container", handle->GetName());
 
-                // Error playing the sound, put it back in the free list. A voice that started and was discarded may still
-                // be in the mix being rendered: let that mix end before the channel state it reads is reset.
-                _state->mixer.Wait();
-                InsertIntoFreeList(_state, newChannel);
-            }
-        };
-
-        // A full callback queue would leave the channel pending forever: play it right away instead.
-        if (!OnNextFrame(playChannel))
-            playChannel(0.0);
-
-        return Channel(newChannel);
+        return channel;
     }
 
     Channel EngineImpl::PlayScopedCollection(
@@ -3350,7 +3410,7 @@ namespace SparkyStudios::Audio::Amplitude
         if (entity.Valid())
         {
             // Process the first entity update
-            entity.GetState()->Update();
+            entity.GetState()->Update(0.0);
         }
 
         // Find the best listener for this channel.
@@ -3363,13 +3423,16 @@ namespace SparkyStudios::Audio::Amplitude
         CalculateGainAndPitch(
             &gain, &pitch, listener, nullptr, handle->GetGain().GetValue(), handle->GetPitch().GetValue(), handle->GetBus().GetState(),
             handle->GetSpatialization(), userGain);
-        const AmReal32 priority = gain * handle->GetPriority().GetValue();
+        const AmReal32 distanceGain = CalculateDistanceGain(*handle, listener, isEntityScope ? entity.GetLocation() : location);
+        const ChannelPriority priority{ handle->GetPriority().GetValue(), gain * distanceGain };
+        // Reading the priorities clears the flags UpdateChannels() looks for.
+        _state->channelPriorityDirty = true;
         const auto insertionPoint = FindInsertionPoint(&_state->playing_channel_list, priority);
 
         // Decide which ChannelInternalState object to use.
         ChannelInternalState* newChannel = FindFreeChannelInternalState(
             insertionPoint, &_state->playing_channel_list, &_state->real_channel_free_list, &_state->virtual_channel_free_list,
-            _state->paused);
+            _state->paused, _state->owed_channel_events);
 
         // The channel could not be added to the list; not high enough priority.
         if (newChannel == nullptr)
@@ -3391,29 +3454,15 @@ namespace SparkyStudios::Audio::Amplitude
             UpdateChannelRoom(newChannel, _state);
 
         newChannel->SetGain(gain);
+        newChannel->UpdatePriority(distanceGain);
         newChannel->SetPitch(pitch);
         newChannel->SetLocation(location);
         newChannel->SetListener(Listener(listener));
 
-        // Attempt to play the channel, if the engine is paused, the channel will be played later.
-        const auto playChannel = [this, newChannel, handle](AmTime delta)
-        {
-            if (!newChannel->Play())
-            {
-                amLogError("Failed to play collection: %s.", handle->GetName().c_str());
+        const Channel channel(newChannel);
+        StartOnNextFrame(newChannel, "collection", handle->GetName());
 
-                // Error playing the sound, put it back in the free list. A voice that started and was discarded may still
-                // be in the mix being rendered: let that mix end before the channel state it reads is reset.
-                _state->mixer.Wait();
-                InsertIntoFreeList(_state, newChannel);
-            }
-        };
-
-        // A full callback queue would leave the channel pending forever: play it right away instead.
-        if (!OnNextFrame(playChannel))
-            playChannel(0.0);
-
-        return Channel(newChannel);
+        return channel;
     }
 
     Channel EngineImpl::PlayScopedSound(SoundHandle handle, const Entity& entity, const AmVector3& location, AmReal32 userGain) const
@@ -3435,7 +3484,7 @@ namespace SparkyStudios::Audio::Amplitude
         if (entity.Valid())
         {
             // Process the first entity update
-            entity.GetState()->Update();
+            entity.GetState()->Update(0.0);
         }
 
         // Find the best listener for this channel.
@@ -3448,13 +3497,16 @@ namespace SparkyStudios::Audio::Amplitude
         CalculateGainAndPitch(
             &gain, &pitch, listener, nullptr, handle->GetGain().GetValue(), handle->GetPitch().GetValue(), handle->GetBus().GetState(),
             handle->GetSpatialization(), userGain);
-        const AmReal32 priority = gain * handle->GetPriority().GetValue();
+        const AmReal32 distanceGain = CalculateDistanceGain(*handle, listener, isEntityScope ? entity.GetLocation() : location);
+        const ChannelPriority priority{ handle->GetPriority().GetValue(), gain * distanceGain };
+        // Reading the priorities clears the flags UpdateChannels() looks for.
+        _state->channelPriorityDirty = true;
         const auto insertionPoint = FindInsertionPoint(&_state->playing_channel_list, priority);
 
         // Decide which ChannelInternalState object to use.
         ChannelInternalState* newChannel = FindFreeChannelInternalState(
             insertionPoint, &_state->playing_channel_list, &_state->real_channel_free_list, &_state->virtual_channel_free_list,
-            _state->paused);
+            _state->paused, _state->owed_channel_events);
 
         // The sound could not be added to the list; not high enough priority.
         if (newChannel == nullptr)
@@ -3476,28 +3528,14 @@ namespace SparkyStudios::Audio::Amplitude
             UpdateChannelRoom(newChannel, _state);
 
         newChannel->SetGain(gain);
+        newChannel->UpdatePriority(distanceGain);
         newChannel->SetPitch(pitch);
         newChannel->SetLocation(location);
         newChannel->SetListener(Listener(listener));
 
-        // Attempt to play the channel, if the engine is paused, the channel will be played later.
-        const auto playChannel = [this, newChannel, handle](AmTime delta)
-        {
-            if (!newChannel->Play())
-            {
-                amLogError("Failed to play sound: %s.", handle->GetName().c_str());
+        const Channel channel(newChannel);
+        StartOnNextFrame(newChannel, "sound", handle->GetName());
 
-                // Error playing the sound, put it back in the free list. A voice that started and was discarded may still
-                // be in the mix being rendered: let that mix end before the channel state it reads is reset.
-                _state->mixer.Wait();
-                InsertIntoFreeList(_state, newChannel);
-            }
-        };
-
-        // A full callback queue would leave the channel pending forever: play it right away instead.
-        if (!OnNextFrame(playChannel))
-            playChannel(0.0);
-
-        return Channel(newChannel);
+        return channel;
     }
 } // namespace SparkyStudios::Audio::Amplitude

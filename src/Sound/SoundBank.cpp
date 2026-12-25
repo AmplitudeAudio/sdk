@@ -15,6 +15,7 @@
 #include <SparkyStudios/Audio/Amplitude/IO/Log.h>
 #include <SparkyStudios/Audio/Amplitude/Sound/SoundBank.h>
 
+#include <Core/DefinitionVerifier.h>
 #include <Core/Engine.h>
 
 #include "attenuation_definition_generated.h"
@@ -40,6 +41,9 @@ namespace SparkyStudios::Audio::Amplitude
         : SoundBank()
     {
         _soundBankDefSource = source;
+
+        if (!VerifyDefinition<SoundBankDefinition>(_soundBankDefSource.data(), _soundBankDefSource.size()))
+            return;
 
         const SoundBankDefinition* definition = GetSoundBankDefinition();
 
@@ -119,13 +123,17 @@ namespace SparkyStudios::Audio::Amplitude
         return true;
     }
 
-    static bool InitializeSound(const AmOsString& filename, const EngineImpl* engine, AmSoundID& outId)
+    static bool InitializeSound(const AmOsString& filename, const EngineImpl* engine, std::vector<SoundImpl*>& pendingSounds)
     {
         // Find the ID
         if (SoundHandle handle = engine->GetSoundHandleFromFile(filename))
         {
             // We've seen this id before, update it
-            static_cast<SoundImpl*>(handle)->GetRefCounter()->Increment();
+            auto* sound = static_cast<SoundImpl*>(handle);
+            sound->GetRefCounter()->Increment();
+
+            // The bank that loaded it may be unloaded before it loads its files.
+            pendingSounds.push_back(sound);
         }
         else
         {
@@ -148,10 +156,10 @@ namespace SparkyStudios::Audio::Amplitude
             sound->AcquireReferences(engine->GetState());
             sound->GetRefCounter()->Increment();
 
+            pendingSounds.push_back(sound.get());
+
             engine->GetState()->sound_map[id] = std::move(sound);
             engine->GetState()->sound_id_map[filename] = id;
-
-            outId = id;
         }
 
         return true;
@@ -281,7 +289,7 @@ namespace SparkyStudios::Audio::Amplitude
             const AmOsString& filePath = fs->Join({ AM_OS_STRING("rtpc"), filename });
 
             // This is a new rtpc, load it and update it.
-            auto rtpc = ampoolunique(eMemoryPoolKind_Engine, RtpcImpl);
+            auto rtpc = ampoolshared(eMemoryPoolKind_Engine, RtpcImpl);
             if (!rtpc->LoadDefinitionFromPath(filePath, engine->GetState()))
             {
                 return false;
@@ -555,25 +563,30 @@ namespace SparkyStudios::Audio::Amplitude
         return &_refCounter;
     }
 
+    std::vector<SoundImpl*> SoundBank::TakePendingSounds()
+    {
+        std::vector<SoundImpl*> sounds = std::exchange(_pendingSoundsToLoad, {});
+        std::erase_if(
+            sounds,
+            [](SoundImpl* sound)
+            {
+                return !sound->RequestLoad();
+            });
+
+        return sounds;
+    }
+
     void SoundBank::LoadSoundFiles(const Engine* engine)
     {
-        const auto* engineImpl = static_cast<const EngineImpl*>(engine);
-
-        while (!_pendingSoundsToLoad.empty())
-        {
-            const auto id = _pendingSoundsToLoad.front();
-            _pendingSoundsToLoad.pop();
-
-            if (!engineImpl->GetState()->sound_map.contains(id))
-                continue;
-
-            engineImpl->GetState()->sound_map[id]->Load(engineImpl->GetFileSystem());
-        }
+        for (SoundImpl* sound : TakePendingSounds())
+            sound->Load(engine->GetFileSystem());
     }
 
     bool SoundBank::InitializeInternal(Engine* engine)
     {
-        bool success = true;
+        if (!VerifyDefinition<SoundBankDefinition>(_soundBankDefSource))
+            return false;
+
         const SoundBankDefinition* definition = GetSoundBankDefinition();
 
         _id = definition->id();
@@ -581,62 +594,56 @@ namespace SparkyStudios::Audio::Amplitude
 
         auto* engineImpl = static_cast<EngineImpl*>(engine);
 
-        // Load each Rtpc named in the sound bank.
-        for (flatbuffers::uoffset_t i = 0; success && i < definition->rtpc()->size(); ++i)
-        {
-            AmString filename = definition->rtpc()->Get(i)->str();
-            success &= InitializeRtpc(AM_STRING_TO_OS_STRING(filename), engineImpl);
-        }
+        using Unload = bool (*)(const AmOsString&, std::shared_ptr<EngineInternalState>);
+        std::vector<std::pair<Unload, AmOsString>> loaded;
 
-        // Load each effect named in the sound bank.
-        for (flatbuffers::uoffset_t i = 0; success && i < definition->effects()->size(); ++i)
+        const auto loadEach = [&](const auto* filenames, auto&& load, Unload unload)
         {
-            AmString filename = definition->effects()->Get(i)->str();
-            success &= InitializeEffect(AM_STRING_TO_OS_STRING(filename), engineImpl);
-        }
+            for (flatbuffers::uoffset_t i = 0; i < filenames->size(); ++i)
+            {
+                const AmOsString filename = AM_STRING_TO_OS_STRING(filenames->Get(i)->str());
+                if (!load(filename))
+                {
+                    amLogError("Could not load the asset '" AM_OS_CHAR_FMT "' of the sound bank '%s'.", filename.c_str(), _name.c_str());
+                    return false;
+                }
 
-        // Load each Switch named in the sound bank.
-        for (flatbuffers::uoffset_t i = 0; success && i < definition->switches()->size(); ++i)
-        {
-            AmString switch_filename = definition->switches()->Get(i)->str();
-            success &= InitializeSwitch(AM_STRING_TO_OS_STRING(switch_filename), engineImpl);
-        }
+                loaded.emplace_back(unload, filename);
+            }
 
-        // Load each Attenuation named in the sound bank.
-        for (flatbuffers::uoffset_t i = 0; success && i < definition->attenuators()->size(); ++i)
-        {
-            AmString attenuation_filename = definition->attenuators()->Get(i)->str();
-            success &= InitializeAttenuation(AM_STRING_TO_OS_STRING(attenuation_filename), engineImpl);
-        }
+            return true;
+        };
 
-        // Load each Sound named in the sound bank.
-        for (flatbuffers::uoffset_t i = 0; success && i < definition->sounds()->size(); ++i)
+        const auto with = [engineImpl](bool (*load)(const AmOsString&, const EngineImpl*))
         {
-            AmSoundID id = kAmInvalidObjectId;
-            AmString filename = definition->sounds()->Get(i)->str();
-            success &= InitializeSound(AM_STRING_TO_OS_STRING(filename), engineImpl, id);
-            _pendingSoundsToLoad.push(id);
-        }
+            return [engineImpl, load](const AmOsString& filename)
+            {
+                return load(filename, engineImpl);
+            };
+        };
 
-        // Load each Collection named in the sound bank.
-        for (flatbuffers::uoffset_t i = 0; success && i < definition->collections()->size(); ++i)
+        const auto loadSound = [this, engineImpl](const AmOsString& filename)
         {
-            AmString sound_filename = definition->collections()->Get(i)->str();
-            success &= InitializeCollection(AM_STRING_TO_OS_STRING(sound_filename), engineImpl);
-        }
+            return InitializeSound(filename, engineImpl, _pendingSoundsToLoad);
+        };
 
-        // Load each SwitchContainer named in the sound bank.
-        for (flatbuffers::uoffset_t i = 0; success && i < definition->switch_containers()->size(); ++i)
-        {
-            AmString filename = definition->switch_containers()->Get(i)->str();
-            success &= InitializeSwitchContainer(AM_STRING_TO_OS_STRING(filename), engineImpl);
-        }
+        // Each asset only refers to the ones loaded before it.
+        const bool success = loadEach(definition->rtpc(), with(InitializeRtpc), DeinitializeRtpc) &&
+            loadEach(definition->effects(), with(InitializeEffect), DeinitializeEffect) &&
+            loadEach(definition->switches(), with(InitializeSwitch), DeinitializeSwitch) &&
+            loadEach(definition->attenuators(), with(InitializeAttenuation), DeinitializeAttenuation) &&
+            loadEach(definition->sounds(), loadSound, DeinitializeSound) &&
+            loadEach(definition->collections(), with(InitializeCollection), DeinitializeCollection) &&
+            loadEach(definition->switch_containers(), with(InitializeSwitchContainer), DeinitializeSwitchContainer) &&
+            loadEach(definition->events(), with(InitializeEvent), DeinitializeEvent);
 
-        // Load each Event named in the sound bank.
-        for (flatbuffers::uoffset_t i = 0; success && i < definition->events()->size(); ++i)
+        if (!success)
         {
-            AmString event_filename = definition->events()->Get(i)->str();
-            success &= InitializeEvent(AM_STRING_TO_OS_STRING(event_filename), engineImpl);
+            // Nobody will unload a bank that failed to load.
+            _pendingSoundsToLoad.clear();
+
+            for (auto it = loaded.rbegin(); it != loaded.rend(); ++it)
+                it->first(it->second, engineImpl->GetState());
         }
 
         return success;

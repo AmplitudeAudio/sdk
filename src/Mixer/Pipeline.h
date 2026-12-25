@@ -21,6 +21,7 @@
 
 #include <Core/Asset.h>
 #include <Mixer/Amplimix.h>
+#include <Mixer/LayerScene.h>
 
 #include "pipeline_definition_generated.h"
 
@@ -31,7 +32,7 @@ namespace SparkyStudios::Audio::Amplitude
         friend class PipelineImpl;
 
     public:
-        PipelineInstanceImpl(const Pipeline* parent, const AmplimixLayerImpl* layer);
+        PipelineInstanceImpl(const Pipeline* parent, const AmplimixLayer* layer);
 
         ~PipelineInstanceImpl() override;
 
@@ -45,6 +46,16 @@ namespace SparkyStudios::Audio::Amplitude
             AmUInt64 inputFrameCount, AmUInt16 inputChannelCount, AmUInt64 outputFrameCount, AmUInt16 outputChannelCount) override;
 
         void AddNode(AmObjectID id, AmString nodeName, std::shared_ptr<NodeInstance> nodeInstance);
+
+        /**
+         * @brief Whether the graph has a node of the given type.
+         */
+        [[nodiscard]] bool HasNode(const AmString& nodeName) const;
+
+        /**
+         * @brief Lets the nodes that need it prepare for @p scene (game thread).
+         */
+        void PrepareScene(const LayerScene& scene) const;
 
     private:
         /**
@@ -60,10 +71,12 @@ namespace SparkyStudios::Audio::Amplitude
         std::unordered_map<AmObjectID, std::pair<AmString, std::shared_ptr<NodeInstance>>> _nodeInstances;
         std::unordered_map<AmObjectID, eNodeChannelPolicy> _policies;
 
+        std::vector<SceneNodeInstance*> _sceneNodes; // among _nodeInstances
+
         std::shared_ptr<InputNodeInstance> _inputNode;
         std::shared_ptr<OutputNodeInstance> _outputNode;
 
-        const AmplimixLayerImpl* _layer;
+        const AmplimixLayer* _layer;
 
         // Configuration caching state
         AmUInt64 _configuredInputFrameCount = 0;

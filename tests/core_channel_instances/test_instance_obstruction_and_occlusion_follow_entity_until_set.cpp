@@ -43,15 +43,15 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         void Run() override
         {
             // Entity scoped: the channel only follows the entity when the played object has the entity scope.
-            CollectionHandle footsteps = amEngine->GetCollectionHandle("grass_footsteps");
+            SoundHandle sound = amEngine->GetSoundHandle("test_sound_09");
 
             Entity entity = amEngine->AddEntity(4343);
             AM_EXPECT(entity.Valid());
             entity.SetObstruction(0.3f);
             entity.SetOcclusion(0.6f);
 
-            Channel channel = amEngine->Play(footsteps, entity);
-            amEngine->WaitUntilFrames(2);
+            Channel channel = amEngine->Play(sound, entity);
+            AdvanceFrames(2);
             AM_EXPECT(channel.Valid());
 
             // Paused: a slow runner must not let the sound end, and take its instances with it, before the test is done.
@@ -80,7 +80,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT_EQ(instance.GetObstruction(), 0.9f);
             AM_EXPECT_EQ(instance.GetOcclusion(), 0.0f);
 
-            amEngine->WaitUntilFrames(3);
+            AdvanceFrames(3);
 
             published = FindPublished(channel, instance.GetId());
             AM_EXPECT(published.has_value());
@@ -92,7 +92,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT_EQ(instance.GetObstruction(), 0.1f);
             AM_EXPECT_EQ(instance.GetOcclusion(), 0.0f);
 
-            amEngine->WaitUntilFrames(3);
+            AdvanceFrames(3);
 
             published = FindPublished(channel, instance.GetId());
             AM_EXPECT(published.has_value());

@@ -26,6 +26,8 @@ namespace SparkyStudios::Audio::Amplitude
     /**
      * @brief The playback output format of the device.
      *
+     * The engine always mixes in 32-bit floats, and converts the result to this format before giving it to the driver.
+     *
      * @ingroup engine
      */
     enum class PlaybackOutputFormat : AmUInt16

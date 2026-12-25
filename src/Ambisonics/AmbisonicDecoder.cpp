@@ -17,7 +17,7 @@
 
 #include <Ambisonics/AmbisonicDecoder.h>
 #include <Ambisonics/AmbisonicSpeaker.h>
-#include <Utils/lebedev-quadrature/lebedev_quadrature.hpp>
+#include <Ambisonics/SphereQuadrature.h>
 #include <Utils/Utils.h>
 
 namespace SparkyStudios::Audio::Amplitude
@@ -187,17 +187,13 @@ namespace SparkyStudios::Audio::Amplitude
                 _speakerCount = 26;
                 _speakers.resize(_speakerCount);
 
-                const auto quad_points = lebedev::generate_quadrature_points(lebedev::QuadratureOrder::order_26);
+                const auto points = MakeOctahedralSphereRule();
 
-                const auto& xAxis = std::get<0>(quad_points);
-                const auto& yAxis = std::get<1>(quad_points);
-                const auto& zAxis = std::get<2>(quad_points);
-
-                for (AmUInt32 i = 0; i < 26; ++i)
+                for (AmUInt32 i = 0; i < _speakerCount; ++i)
                 {
                     _speakers[i].Configure(m_order, m_is3D);
                     _speakers[i].SetPosition(SphericalPosition::ForHRTF(AmVector3{
-                        static_cast<AmReal32>(xAxis.at(i)), static_cast<AmReal32>(yAxis.at(i)), static_cast<AmReal32>(zAxis.at(i)) }));
+                        static_cast<AmReal32>(points[i].x), static_cast<AmReal32>(points[i].y), static_cast<AmReal32>(points[i].z) }));
                 }
                 break;
             }

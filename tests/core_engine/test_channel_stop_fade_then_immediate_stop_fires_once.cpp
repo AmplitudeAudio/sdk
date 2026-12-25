@@ -58,7 +58,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(WaitUntil([&]() { return !channel.Valid() || channel.GetState()->Stopped(); }));
 
             // Give a stale event from the original fade (had it not been superseded) time to arrive too.
-            amEngine->WaitUntilFrames(30);
+            AdvanceFrames(30);
 
             AM_EXPECT_EQ(1, stops.load());
         }

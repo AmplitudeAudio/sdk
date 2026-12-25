@@ -40,10 +40,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
             ChannelInternalState* state = channel.GetState();
 
-            // Hold the frame loop so nothing drains the queue while it is filled.
-            amEngine->Pause(true);
-            Thread::Sleep(100);
-
+            // Nothing drains the queue until the next frame.
             AmSize filled = 0;
             while (amEngine->OnNextFrame([](AmTime) {}))
                 ++filled;
@@ -54,15 +51,13 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(state->Stopped());
             AM_EXPECT(state->HasDeferredEvents());
 
-            amEngine->Pause(false);
-
             AM_EXPECT(WaitUntil(
                 [&]()
                 {
                     return counter->stopped.load() > 0;
                 }));
 
-            amEngine->WaitUntilFrames(10);
+            AdvanceFrames(10);
             AM_EXPECT_EQ(1, counter->stopped.load());
             AM_EXPECT(WaitUntil(
                 [&]()

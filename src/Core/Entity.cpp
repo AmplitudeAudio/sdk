@@ -18,6 +18,10 @@
 
 namespace SparkyStudios::Audio::Amplitude
 {
+    // Built at load: the audio thread reads them.
+    static const Orientation kDefaultOrientation = Orientation::Zero();
+    static const std::unordered_map<AmEnvironmentID, AmReal32> kNoEnvironments{};
+
     Entity::Entity()
         : _state(nullptr)
     {}
@@ -33,7 +37,7 @@ namespace SparkyStudios::Audio::Amplitude
 
     bool Entity::Valid() const
     {
-        return _state != nullptr && _state->GetId() != kAmInvalidObjectId && _state->node.in_list();
+        return _state != nullptr && _state->IsAlive();
     }
 
     AmEntityID Entity::GetId() const
@@ -43,128 +47,131 @@ namespace SparkyStudios::Audio::Amplitude
 
     const AmVector3& Entity::GetVelocity() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetVelocity();
+        return Valid() ? _state->GetVelocity() : kVector3Zero;
     }
 
     void Entity::SetLocation(const AmVector3& location) const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->SetLocation(location);
     }
 
     const AmVector3& Entity::GetLocation() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetLocation();
+        return Valid() ? _state->GetLocation() : kVector3Zero;
     }
 
     void Entity::SetOrientation(const Orientation& orientation) const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->SetOrientation(orientation);
     }
 
     AmVector3 Entity::GetDirection() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetDirection();
+        return Valid() ? _state->GetDirection() : kVector3Zero;
     }
 
     AmVector3 Entity::GetUp() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetUp();
+        return Valid() ? _state->GetUp() : kVector3Zero;
     }
 
     const Orientation& Entity::GetOrientation() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetOrientation();
+        return Valid() ? _state->GetOrientation() : kDefaultOrientation;
     }
 
-    void Entity::Update() const
+    void Entity::Update(AmTime deltaTime) const
     {
-        AMPLITUDE_ASSERT(Valid());
-        _state->Update();
+        if (!Valid())
+            return;
+
+        _state->Update(deltaTime);
     }
 
     void Entity::SetObstruction(AmReal32 obstruction) const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->SetObstruction(obstruction);
     }
 
     void Entity::SetOcclusion(AmReal32 occlusion) const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->SetOcclusion(occlusion);
     }
 
     void Entity::SetDirectivity(AmReal32 directivity, AmReal32 sharpness) const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->SetDirectivity(directivity, sharpness);
     }
 
     AmReal32 Entity::GetObstruction() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetObstruction();
+        return Valid() ? _state->GetObstruction() : 0.0f;
     }
 
     AmReal32 Entity::GetOcclusion() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetOcclusion();
+        return Valid() ? _state->GetOcclusion() : 0.0f;
     }
 
     AmReal32 Entity::GetDirectivity() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetDirectivity();
+        return Valid() ? _state->GetDirectivity() : 0.0f;
     }
 
     AmReal32 Entity::GetDirectivitySharpness() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetDirectivitySharpness();
+        return Valid() ? _state->GetDirectivitySharpness() : 0.0f;
     }
 
     void Entity::SetEnvironmentFactor(AmEnvironmentID environment, AmReal32 factor) const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->SetEnvironmentFactor(environment, factor);
     }
 
     AmReal32 Entity::GetEnvironmentFactor(AmEnvironmentID environment) const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetEnvironmentFactor(environment);
+        return Valid() ? _state->GetEnvironmentFactor(environment) : 0.0f;
     }
 
     const std::unordered_map<AmEnvironmentID, AmReal32>& Entity::GetEnvironments() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetEnvironments();
+        return Valid() ? _state->GetEnvironments() : kNoEnvironments;
     }
 
     void Entity::SetRoom(const Room& room) const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->SetRoom(room);
     }
 
     Room Entity::GetRoom() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetRoom();
+        return Valid() ? _state->GetRoom() : Room();
     }
 
     AmUInt64 Entity::GetActiveChannelCount() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetPlayingSoundList().size();
+        return Valid() ? _state->GetPlayingSoundList().size() : 0;
     }
 
     EntityInternalState* Entity::GetState() const

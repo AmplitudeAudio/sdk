@@ -5,7 +5,7 @@
 
 <p align="center">
   <a href="https://amplitudeaudiosdk.com">
-    <img src="https://amplitudeaudiosdk.com/images/logo_trimmed.png" width="320" alt="Amplitude Audio SDK">
+    <img src="https://amplitudeaudiosdk.com/images/logo.svg" width="320" alt="Amplitude Audio SDK">
   </a>
 </p>
 
@@ -25,7 +25,7 @@ thanks to its data-driven way. All you need is to write configuration files and 
   <br/>
 </div>
 
-> Amplitude is still in active development, and no official release is available yet. However, the API is stable and no breaking changes will be introduced until the first release. To get a copy of the SDK, you should [build it from sources](https://docs.amplitudeaudiosdk.com/nightly/getting-started/installation/#build-from-sources). Feel free to raise an [issue](https://github.com/AmplitudeAudio/sdk/issues/new/choose "Open a Github Issue") or open a [PR](https://github.com/AmplitudeAudio/sdk/pulls), by following our [Contributor Guidelines](https://github.com/AmplitudeAudio/sdk/blob/main/CODE_OF_CONDUCT.md).
+> You can [download official releases](https://github.com/AmplitudeAudio/sdk/releases) or [build Amplitude from sources](https://docs.amplitudeaudiosdk.com/nightly/getting-started/installation/#build-from-sources). Check the [changelog](https://github.com/AmplitudeAudio/sdk/blob/develop/CHANGELOG.md) to see the new features, the requirements and the known issues. Feel free to raise an [issue](https://github.com/AmplitudeAudio/sdk/issues/new/choose "Open a Github Issue") or open a [PR](https://github.com/AmplitudeAudio/sdk/pulls), by following our [Contributor Guidelines](https://github.com/AmplitudeAudio/sdk/blob/main/CODE_OF_CONDUCT.md).
 
 ## Sample Projects
 
@@ -54,14 +54,14 @@ This is a list of some features provided by Amplitude:
 
 ## Supported Platforms
 
-Amplitude can support the following platforms:
+Amplitude supports the following platforms:
 - ✔️ [Android](https://www.android.com/) devices
-- ✔️ [iOS](https://www.apple.com/ios/) devices
+- ✔️ [iOS](https://www.apple.com/ios/) devices, iOS 15 or later
 - ✔️ [Linux](https://www.kernel.org/)
-- ✔️ [OS X](https://www.apple.com/osx/)
-- ✔️ [Windows](https://www.microsoft.com/windows/)
+- ✔️ [macOS](https://www.apple.com/macos/) 12 or later
+- ✔️ [Windows](https://www.microsoft.com/windows/), on a processor with AVX2 and FMA
 
-Amplitude uses [MiniAudio](http://miniaud.io/) as the default audio device implementation for cross-platform support. You still can change that by implementing a [custom driver](https://docs.amplitudeaudiosdk.com/nightly/tutorials/custom-driver/).
+Amplitude uses [MiniAudio](http://miniaud.io/) as the default audio device implementation for cross-platform support. You can change that by implementing a [custom driver](https://docs.amplitudeaudiosdk.com/nightly/tutorials/custom-driver/).
 
 ## Download
 

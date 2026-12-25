@@ -45,6 +45,9 @@ table PipelineDefinition {
 
   /// The list of nodes in this pipeline
   nodes:[PipelineNodeDefinition];
+
+  /// Written by the compiler. Do not set it in the source of the asset.
+  header:DataHeader;
 }
 
 root_type PipelineDefinition;

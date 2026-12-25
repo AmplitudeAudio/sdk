@@ -81,6 +81,9 @@ namespace SparkyStudios::Audio::Amplitude
         /**
          * @brief Checks whether this entity has been initialized.
          *
+         * Calling the other methods of an entity that is not valid is safe: setters do nothing, and getters return
+         * default values.
+         *
          * @return @c true if this entity is initialized, @c false otherwise.
          */
         [[nodiscard]] bool Valid() const;
@@ -93,9 +96,9 @@ namespace SparkyStudios::Audio::Amplitude
         [[nodiscard]] AmEntityID GetId() const;
 
         /**
-         * @brief Gets the velocity of the entity.
+         * @brief Gets the velocity of the entity, measured by the engine on each frame.
          *
-         * @return The entity's velocity.
+         * @return The entity's velocity, in units per second.
          */
         [[nodiscard]] const AmVector3& GetVelocity() const;
 
@@ -146,9 +149,11 @@ namespace SparkyStudios::Audio::Amplitude
          *
          * The @c Engine calls this method automatically on each frame to update the internal state of the entity.
          *
+         * @param[in] deltaTime The time elapsed since the last frame, in milliseconds.
+         *
          * @warning This method is for internal usage only.
          */
-        void Update() const;
+        void Update(AmTime deltaTime) const;
 
         /**
          * @brief Sets the obstruction level of sounds played by this entity.

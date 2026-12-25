@@ -7,12 +7,30 @@ on:
       - "tests/**"
       - "src/**"
       - "include/**"
+      - "schemas/**"
+      - "tools/**"
+      - "scripts/**"
+      - "sample_project/**"
+      - "samples/**"
+      - "xmake/**"
+      - "xmake.lua"
+      - ".github/scripts/**"
+      - ".github/workflows/coverage.yml"
   pull_request:
     branches: [main, develop]
     paths:
       - "tests/**"
       - "src/**"
       - "include/**"
+      - "schemas/**"
+      - "tools/**"
+      - "scripts/**"
+      - "sample_project/**"
+      - "samples/**"
+      - "xmake/**"
+      - "xmake.lua"
+      - ".github/scripts/**"
+      - ".github/workflows/coverage.yml"
   workflow_dispatch:
 
 env:
@@ -42,15 +60,10 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Find flatc version
-        id: flatc_version
-        uses: tdemin/find-latest-tag@v1
-        with:
-          repo: https://github.com/google/flatbuffers.git
-
+      # The version must match the FlatBuffers library xmake.lua requires.
       - name: Install flatc
         run: |
-          curl -L -o flatc.zip "https://github.com/google/flatbuffers/releases/download/${{ steps.flatc_version.outputs.tag }}/Mac.flatc.binary.zip"
+          curl -L -o flatc.zip "https://github.com/google/flatbuffers/releases/download/v26.12.11/Mac.flatc.binary.zip"
           unzip flatc.zip -d flatc
           chmod +x flatc/flatc
           sudo mv flatc/flatc /usr/local/bin/
@@ -64,7 +77,7 @@ jobs:
       - name: Build iOS Test Runner
         run: |
           xmake c -a
-          xmake f -y -p iphoneos -m debug --unit_tests=y --appledev=simulator
+          xmake f -y -p iphoneos -m debug --unit_tests=y --appledev=simulator --target_minver=15.0
           xmake b -y AmplitudeTests_iOS
 
       - name: List Available Simulators
@@ -265,15 +278,10 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Find flatc version
-        id: flatc_version
-        uses: tdemin/find-latest-tag@v1
-        with:
-          repo: https://github.com/google/flatbuffers.git
-
+      # The version must match the FlatBuffers library xmake.lua requires.
       - name: Install flatc
         run: |
-          curl -L -o flatc.zip "https://github.com/google/flatbuffers/releases/download/${{ steps.flatc_version.outputs.tag }}/Linux.flatc.binary.g++-13.zip"
+          curl -L -o flatc.zip "https://github.com/google/flatbuffers/releases/download/v26.12.11/Linux.flatc.binary.g++-13.zip"
           unzip flatc.zip -d flatc
           chmod +x flatc/flatc
           sudo mv flatc/flatc /usr/local/bin/
@@ -362,11 +370,13 @@ jobs:
             os: macos-15-intel
             arch: x86_64
             plat: macosx
+            minver: "12.0"
 
           - name: "macOS arm64 Latest Clang"
             os: macos-15
             arch: arm64
             plat: macosx
+            minver: "12.0"
 
     steps:
       - uses: actions/checkout@v5
@@ -434,7 +444,10 @@ jobs:
 
       - name: Configure
         run: |
-          xmake f -y -a ${{ matrix.config.arch }} -p ${{ matrix.config.plat }} -m coverage ${{ matrix.config.toolchain && format('--toolchain={0}', matrix.config.toolchain) || '' }} --build_samples=n --build_tools=y --unit_tests=y --build_assets=y
+          xmake f -y -a ${{ matrix.config.arch }} -p ${{ matrix.config.plat }} -m coverage ${{ matrix.config.toolchain && format('--toolchain={0}', matrix.config.toolchain) || '' }} ${{ matrix.config.minver && format('--target_minver={0}', matrix.config.minver) || '' }} --build_samples=n --build_tools=y --unit_tests=y --build_assets=y
+        env:
+          # xmake does not pass the minimum version to the macOS packages it builds with CMake.
+          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.config.plat == 'macosx' && matrix.config.minver || '' }}
 
       - name: Build
         run: xmake b -y amplitude_tests amplitude_tests_shared
@@ -490,5 +503,205 @@ jobs:
           path: |
             test_output.log
             coverage/merged/coverage.lcov
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The suite against optimized builds with the release defines, which coverage builds do not have. Only the memory statistics
+  # differ from the packages of build.yml.
+  release-tests:
+    name: "Release Tests - ${{ matrix.config.name }}"
+    runs-on: ${{ matrix.config.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - name: "Windows Latest MSVC"
+            os: windows-latest
+            arch: x64
+            plat: windows
+
+          - name: "Ubuntu Latest GCC"
+            os: ubuntu-24.04
+            arch: x86_64
+            plat: linux
+
+          - name: "Ubuntu Latest Clang"
+            toolchain: clang
+            os: ubuntu-24.04
+            arch: x86_64
+            plat: linux
+
+          - name: "macOS arm64 Latest Clang"
+            os: macos-15
+            arch: arm64
+            plat: macosx
+            minver: "12.0"
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Setup xmake
+        uses: xmake-io/github-action-setup-xmake@v1
+        with:
+          xmake-version: latest
+          actions-cache-folder: ".xmake-cache"
+          actions-cache-key: release-tests-${{ matrix.config.arch }}-${{ matrix.config.plat }}${{ matrix.config.toolchain && format('-{0}', matrix.config.toolchain) || '' }}
+
+      - name: Setup python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+
+      - name: Install dependencies on Ubuntu
+        if: startsWith(matrix.config.os, 'ubuntu')
+        run: |
+          sudo apt-get update
+          sudo apt-get install autoconf automake libtool pkg-config libltdl-dev pulseaudio
+          if [[ "${{ matrix.config.toolchain }}" == "clang" ]]; then
+            sudo apt-get install clang llvm
+          fi
+
+      # A virtual output, so the tests of the MiniAudio driver open a device instead of being skipped.
+      - name: Start an audio server
+        if: startsWith(matrix.config.os, 'ubuntu')
+        run: |
+          pulseaudio -D --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=tests
+          pactl list short sinks
+
+      # The memory statistics are what the tests checking that the audio thread never allocates read.
+      - name: Configure
+        run: xmake f -y -a ${{ matrix.config.arch }} -p ${{ matrix.config.plat }} -m release ${{ matrix.config.toolchain && format('--toolchain={0}', matrix.config.toolchain) || '' }} ${{ matrix.config.minver && format('--target_minver={0}', matrix.config.minver) || '' }} --memory_stats=y --build_samples=n --build_tools=y --unit_tests=y --build_assets=y
+        env:
+          # xmake does not pass the minimum version to the macOS packages it builds with CMake.
+          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.config.plat == 'macosx' && matrix.config.minver || '' }}
+
+      - name: Build
+        run: xmake b -y amplitude_tests amplitude_tests_shared
+
+      - name: Test
+        shell: bash
+        run: |
+          cd build
+          BIN="${{ matrix.config.plat }}/${{ matrix.config.arch }}/release"
+          EXT=$([ "$RUNNER_OS" = "Windows" ] && echo ".exe" || true)
+
+          STATUS=0
+          bash ../.github/scripts/run_test_groups.sh "./$BIN/static/amplitude_tests$EXT" "$GITHUB_WORKSPACE/test_logs/static" || STATUS=1
+          bash ../.github/scripts/run_test_groups.sh "./$BIN/shared/amplitude_tests_shared$EXT" "$GITHUB_WORKSPACE/test_logs/shared" || STATUS=1
+          if [ "$RUNNER_OS" = "Linux" ] && grep -i "no audio device" "$GITHUB_WORKSPACE/test_logs/static/core_driver.log"; then
+            echo "::error::The tests of the MiniAudio driver did not open the virtual output."
+            STATUS=1
+          fi
+          exit $STATUS
+
+      - name: Upload Test Results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-test-results-${{ matrix.config.arch }}-${{ matrix.config.plat }}${{ matrix.config.toolchain && format('-{0}', matrix.config.toolchain) || '' }}
+          path: test_logs
+          if-no-files-found: ignore
+          retention-days: 7
+
+  sanitizer-tests:
+    name: "Sanitizer Tests - ${{ matrix.config.name }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - name: "Address & Undefined Behavior"
+            id: address
+            policies: build.sanitizer.address,build.sanitizer.undefined
+
+          - name: "Thread"
+            id: thread
+            policies: build.sanitizer.thread
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Free Disk Space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: false
+
+      - name: Setup xmake
+        uses: xmake-io/github-action-setup-xmake@v1
+        with:
+          xmake-version: latest
+          actions-cache-folder: ".xmake-cache"
+          actions-cache-key: sanitizer-${{ matrix.config.id }}
+
+      - name: Setup python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install autoconf automake libtool pkg-config libltdl-dev
+          gcc --version
+
+      # A virtual output, so the tests of the MiniAudio driver open a device instead of being skipped. Not with
+      # ThreadSanitizer: the PulseAudio client recycles its packets between threads through a lock-free list, which is
+      # reported as a race because the library is not instrumented.
+      - name: Start an audio server
+        if: matrix.config.id == 'address'
+        run: |
+          sudo apt-get install pulseaudio
+          pulseaudio -D --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=tests
+          pactl list short sinks
+
+      # ThreadSanitizer cannot map its shadow memory with the address randomization of the recent Ubuntu kernels.
+      - name: Reduce address randomization
+        run: sudo sysctl vm.mmap_rnd_bits=28
+
+      # Optimized, since the suite is too slow otherwise, but not stripped, to keep the names in the reports.
+      - name: Configure
+        run: xmake f -y -a x86_64 -p linux -m releasedbg --policies=${{ matrix.config.policies }},build.release.strip:n --build_samples=n --build_tools=y --unit_tests=y --build_assets=y
+
+      - name: Build
+        run: xmake b -y amplitude_tests amplitude_tests_shared
+
+      # The shared runner and the shared SDK both contain the static FlatBuffers library. detect_odr_violation=1 accepts
+      # two identical copies of a global, and still reports copies that differ.
+      - name: Test
+        env:
+          ASAN_OPTIONS: detect_stack_use_after_return=1:strict_string_checks=1:detect_odr_violation=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+          TSAN_OPTIONS: second_deadlock_stack=1
+        run: |
+          cd build
+          STATUS=0
+          bash ../.github/scripts/run_test_groups.sh ./linux/x86_64/releasedbg/static/amplitude_tests "$GITHUB_WORKSPACE/test_logs/static" || STATUS=1
+          bash ../.github/scripts/run_test_groups.sh ./linux/x86_64/releasedbg/shared/amplitude_tests_shared "$GITHUB_WORKSPACE/test_logs/shared" || STATUS=1
+          if [ "${{ matrix.config.id }}" = "address" ] && grep -i "no audio device" "$GITHUB_WORKSPACE/test_logs/static/core_driver.log"; then
+            echo "::error::The tests of the MiniAudio driver did not open the virtual output."
+            STATUS=1
+          fi
+          exit $STATUS
+
+      - name: Upload Test Results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sanitizer-test-results-${{ matrix.config.id }}
+          path: test_logs
           if-no-files-found: ignore
           retention-days: 7
