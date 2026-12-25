@@ -112,9 +112,9 @@ First release of the Amplitude Audio SDK, a cross-platform and data-driven audio
 - Windows, Linux, macOS 12 or later, Android, and iOS 15 or later.
 - On Windows x64, a processor with AVX2 and FMA. The engine does not check for them.
 - Call the engine from one thread only, the one that calls `Engine::AdvanceFrame`.
-- Building the SDK requires a C++20 compiler, [xmake](https://xmake.io), and `flatc` 26.12.11: the code it generates
-  only compiles with the FlatBuffers library of the same version. If xmake does not find that version, update its
-  package list with `xmake repo -u`.
+- Building the SDK requires a C++20 compiler, [xmake](https://xmake.io) 3.0.4 or later, and `flatc` 26.12.11: the code
+  it generates only compiles with the FlatBuffers library of the same version. If xmake does not find that version,
+  update its package list with `xmake repo -u`.
 - Compile the assets with `scripts/build_project.py`, or with a tool that writes the version of their format in the
   `header` field. `flatc` alone does not.
 - When you build the SDK for macOS or iOS, pass the oldest version you target, for example
