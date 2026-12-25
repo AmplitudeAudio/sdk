@@ -64,10 +64,10 @@ namespace SparkyStudios::Audio::Amplitude::Internal
 
     void RoomReverb::Process(AmReal32 x, AmReal32& l, AmReal32& r)
     {
-        AmReal32 l1 = ParallelComb(x, 0, 8) - (8.0f * x);
+        AmReal32 l1 = ParallelLowPassComb(x, 0, 8) - (8.0f * x);
         l = SerialAllPass(l1, 0, 4);
 
-        AmReal32 r1 = ParallelComb(x, 8, 8) - (8.0f * x);
+        AmReal32 r1 = ParallelLowPassComb(x, 8, 8) - (8.0f * x);
         r = SerialAllPass(r1, 4, 4);
     }
 

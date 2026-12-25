@@ -61,14 +61,18 @@ namespace SparkyStudios::Audio::Amplitude::Internal
         // set fb ap
         constexpr AmUInt32 kNumTap = 8;
         AmUInt32 originalTapLengths[kNumTap] = { 142, 107, 379, 277, 908, 2656, 672, 1800 };
+        AmReal32 allPassLengths[kNumTap];
         for (AmUInt32 i = 0; i < kNumTap; i++)
         {
             _delays[i].Init(sampleRate);
 
             AmReal32 prevLength = static_cast<AmReal32>(originalTapLengths[i]) / dms;
             AmUInt32 newLength = std::floor(prevLength * cms);
-            _feedBackAllPass[i] = newLength;
+            allPassLengths[i] = static_cast<AmReal32>(newLength);
         }
+
+        // Also grows the all-pass delay lines: the longest ones don't fit in the default size.
+        SetAllPassTimes(allPassLengths, kNumTap);
     }
 
     void DattoroReverb::Process(AmReal32 x, AmReal32& l, AmReal32& r)

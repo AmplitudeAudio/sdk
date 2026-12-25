@@ -22,6 +22,7 @@
 
 #include <Core/Engine.h>
 #include <Core/EnvironmentInternalState.h>
+#include <DSP/Gain.h>
 #include <Mixer/Nodes/EnvironmentEffectNode.h>
 
 namespace SparkyStudios::Audio::Amplitude
@@ -99,11 +100,16 @@ namespace SparkyStudios::Audio::Amplitude
 
             send.instance->ApplyParameters();
 
+            // The dry sound reaches the output through the rest of the pipeline: this node only adds the wet part. The
+            // effect only sets the parameters that change, so its wet amount has to be put back.
             const auto filter = send.instance->GetFilter();
-            filter->SetParameter(0, send.amount);
+            const AmReal32 wet = filter->GetParameter(0);
+            filter->SetParameter(0, 1.0f);
             filter->Process(*input, _scratch, input->GetFrameCount(), GetLayer()->GetSampleRate());
+            filter->SetParameter(0, wet);
 
-            _output += _scratch;
+            for (AmSize c = 0, l = _output.GetChannelCount(); c < l; ++c)
+                Gain::ApplyAccumulateConstantGain(send.amount * wet, _scratch[c], 0, _output[c], 0, input->GetFrameCount());
         }
 
         return &_output;

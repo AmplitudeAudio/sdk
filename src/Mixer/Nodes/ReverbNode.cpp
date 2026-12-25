@@ -18,7 +18,6 @@
 #include <Mixer/Nodes/ReverbNode.h>
 
 #include <algorithm>
-#include <numeric>
 
 namespace SparkyStudios::Audio::Amplitude
 {
@@ -73,9 +72,14 @@ namespace SparkyStudios::Audio::Amplitude
         AmReal32 absorption = 0.0f;
         if (room.GetState() != nullptr)
         {
-            const auto* roomCoefficients = room.GetState()->GetCoefficients();
-            if (roomCoefficients != nullptr)
-                absorption = std::accumulate(roomCoefficients, roomCoefficients + kAmRoomSurfaceCount, 0.0f) / kAmRoomSurfaceCount;
+            // How much pressure each wall reflects; what is missing from the reflected energy was absorbed.
+            if (const AmReal32* reflections = room.GetState()->GetCoefficients(); reflections != nullptr)
+            {
+                for (AmUInt32 i = 0; i < kAmRoomSurfaceCount; ++i)
+                    absorption += 1.0f - reflections[i] * reflections[i];
+
+                absorption /= static_cast<AmReal32>(kAmRoomSurfaceCount);
+            }
         }
 
         _reverbInstance->SetRoomParameters(roomSize, absorption);
