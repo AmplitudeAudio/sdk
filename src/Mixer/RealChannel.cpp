@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <ranges>
 
 #include <SparkyStudios/Audio/Amplitude/Core/Playback/Channel.h>
@@ -502,6 +503,12 @@ namespace SparkyStudios::Audio::Amplitude
     {
         AMPLITUDE_ASSERT(Valid());
 
+        if (_layers.empty())
+        {
+            amLogWarning("Cannot seek real channel " AM_ID_CHAR_FMT ". It did not start yet.", _channelId);
+            return false;
+        }
+
         if (_layers.size() != 1)
         {
             amLogWarning("Cannot seek real channel " AM_ID_CHAR_FMT ". Seeking is only supported on single-layer channels.", _channelId);
@@ -516,8 +523,9 @@ namespace SparkyStudios::Audio::Amplitude
         if (soundData == nullptr || soundData->format.GetSampleRate() == 0)
             return false;
 
-        const AmTime clampedPosition = std::max<AmTime>(position, 0.0);
-        const AmUInt64 cursor = static_cast<AmUInt64>(clampedPosition * static_cast<AmTime>(soundData->format.GetSampleRate()) / kAmSecond);
+        // The position can come from an asset. One that is not a number is the beginning, and a huge one does not fit in a cursor.
+        const AmTime frames = std::fmax(position, 0.0) * static_cast<AmTime>(soundData->format.GetSampleRate()) / kAmSecond;
+        const AmUInt64 cursor = static_cast<AmUInt64>(std::min(frames, static_cast<AmTime>(soundData->length)));
 
         return _mixer->SeekVoice(_channelId, data.mixerLayerId, cursor, clock);
     }

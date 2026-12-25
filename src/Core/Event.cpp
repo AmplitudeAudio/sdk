@@ -29,6 +29,7 @@ namespace SparkyStudios::Audio::Amplitude
         , _type(EventActionType_None)
         , _scope(Scope_Entity)
         , _targets()
+        , _parameters()
         , _accumulatedTime(0.0)
         , _parent(parent)
         , _engine(nullptr)
@@ -42,6 +43,9 @@ namespace SparkyStudios::Audio::Amplitude
         const flatbuffers::uoffset_t targets_count = definition->targets() ? definition->targets()->size() : 0;
         for (flatbuffers::uoffset_t i = 0; i < targets_count; ++i)
             _targets.push_back(definition->targets()->Get(i));
+
+        if (definition->parameters() != nullptr)
+            _parameters.assign(definition->parameters()->begin(), definition->parameters()->end());
     }
 
     void EventAction::Run(const Entity& entity)
@@ -288,7 +292,30 @@ namespace SparkyStudios::Audio::Amplitude
 
     void EventAction::ExecuteSeek(const Entity& entity)
     {
-        // noop
+        const auto position = static_cast<AmTime>(_parameters[0]);
+
+        if (_scope == Scope_Entity)
+        {
+            if (!entity.Valid())
+            {
+                amLogWarning("Running an entity scoped event action without an entity.");
+                return;
+            }
+
+            for (auto&& target : _targets)
+                for (auto&& item : entity.GetState()->GetPlayingSoundList())
+                    if (target == item.GetPlayingObjectId())
+                        AM_UNUSED(item.SetPlaybackPosition(position));
+        }
+        else
+        {
+            const auto state = _engine->GetState();
+
+            for (auto&& target : _targets)
+                for (auto&& item : state->playing_channel_list)
+                    if (target == item.GetPlayingObjectId())
+                        AM_UNUSED(item.SetPlaybackPosition(position));
+        }
     }
 
     void EventAction::ExecuteMute(const Entity& entity, bool mute)
@@ -412,7 +439,7 @@ namespace SparkyStudios::Audio::Amplitude
 
     bool EventAction::IsExecutingWait(const Entity& entity) const
     {
-        return _accumulatedTime < static_cast<AmTime>(_targets[0]);
+        return _accumulatedTime < static_cast<AmTime>(_parameters[0]);
     }
 
     void EventAction::AbortPlay()
@@ -448,7 +475,7 @@ namespace SparkyStudios::Audio::Amplitude
 
     void EventAction::AbortWait()
     {
-        _accumulatedTime = static_cast<AmTime>(_targets[0]);
+        _accumulatedTime = static_cast<AmTime>(_parameters[0]);
     }
 
     EventImpl::EventImpl()

@@ -214,16 +214,18 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT_NOT(VerifyDefinition<SwitchContainerDefinition>(container.GetBufferPointer(), container.GetSize()));
 
             // Events.
-            const auto event = [](EventActionRunningMode mode, std::vector<EventActionType> types, bool hasTargets)
+            const auto event = [](EventActionRunningMode mode, std::vector<EventActionType> types, bool hasTargets,
+                                  std::vector<float> values = {})
             {
                 return [=](Builder& b, Header header)
                 {
                     const auto name = b.CreateString("event");
                     const auto targets = b.CreateVector(hasTargets ? std::vector<uint64_t>{ 1000 } : std::vector<uint64_t>{});
+                    const auto parameters = b.CreateVector(values);
 
                     std::vector<flatbuffers::Offset<EventActionDefinition>> actions;
                     for (const EventActionType type : types)
-                        actions.push_back(CreateEventActionDefinition(b, type, true, targets));
+                        actions.push_back(CreateEventActionDefinition(b, type, true, targets, Scope_Entity, parameters));
                     const auto list = b.CreateVector(actions);
 
                     EventDefinitionBuilder definition(b);
@@ -236,12 +238,16 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 };
             };
             AM_EXPECT(Verify<EventDefinition>(
-                EventDefinitionIdentifier(), event(EventActionRunningMode_Sequential, { EventActionType_Wait }, true)));
+                EventDefinitionIdentifier(), event(EventActionRunningMode_Sequential, { EventActionType_Wait }, false, { 1000.0f })));
             AM_EXPECT(Verify<EventDefinition>(EventDefinitionIdentifier(), event(EventActionRunningMode_Parallel, {}, true)));
             AM_EXPECT_NOT(Verify<EventDefinition>(
-                EventDefinitionIdentifier(), event(EventActionRunningMode_Sequential, { EventActionType_Wait }, false)));
+                EventDefinitionIdentifier(), event(EventActionRunningMode_Sequential, { EventActionType_Wait }, true)));
             AM_EXPECT_NOT(Verify<EventDefinition>(
                 EventDefinitionIdentifier(), event(EventActionRunningMode_Sequential, {}, true)));
+            AM_EXPECT(Verify<EventDefinition>(
+                EventDefinitionIdentifier(), event(EventActionRunningMode_Parallel, { EventActionType_Seek }, true, { 500.0f })));
+            AM_EXPECT_NOT(Verify<EventDefinition>(
+                EventDefinitionIdentifier(), event(EventActionRunningMode_Parallel, { EventActionType_Seek }, true)));
 
             // Effects.
             AM_EXPECT_NOT(Verify<EffectDefinition>(EffectDefinitionIdentifier(),

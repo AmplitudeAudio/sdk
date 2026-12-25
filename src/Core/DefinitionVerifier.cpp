@@ -285,11 +285,20 @@ namespace SparkyStudios::Audio::Amplitude
 
             return FindMissingInEach(
                 actions,
-                [](const EventActionDefinition* action)
+                [](const EventActionDefinition* action) -> const char*
                 {
-                    const bool isTimeMissing =
-                        action->type() == EventActionType_Wait && (action->targets() == nullptr || action->targets()->size() == 0);
-                    return isTimeMissing ? "the time of a wait, which is its first target" : nullptr;
+                    if (action->parameters() != nullptr && action->parameters()->size() > 0)
+                        return nullptr;
+
+                    switch (action->type())
+                    {
+                    case EventActionType_Seek:
+                        return "the position of a seek, which is its first parameter";
+                    case EventActionType_Wait:
+                        return "the time of a wait, which is its first parameter";
+                    default:
+                        return nullptr;
+                    }
                 });
         }
 
