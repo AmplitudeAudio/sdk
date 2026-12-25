@@ -37,7 +37,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 for (const AmReal32 height : { 0.0f, 10.0f, 100000.0f })
                 {
                     AmVector3 location = LocationAt(30.0f);
-                    location.y = height;
+                    location.z = height;
                     GetMockLayer().SetLocation(location);
 
                     const AudioBuffer output = Render(input, layout);
