@@ -48,7 +48,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
         Channel PlaySeparateModeChannel()
         {
-            SoundHandle sound = amEngine->GetSoundHandle("test_sound_01");
+            SoundHandle sound = amEngine->GetSoundHandle("test_sound_07");
             Channel channel = amEngine->Play(sound);
             EngineTestCase::AdvanceFrames(2);
             channel.EnableInstancing(eChannelInstanceMode_Separate);

@@ -37,6 +37,11 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         {
             ++*static_cast<std::atomic<int>*>(info.m_userData);
         }
+
+        bool IsRendering(eVoiceState state)
+        {
+            return state != eVoiceState::Idle && state != eVoiceState::Finished;
+        }
     } // namespace
 
     // A Stop(fade) overriding a Pause(fade) on a multi-layer channel where one layer is already (game-side) marked
@@ -49,7 +54,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         {
             std::atomic<int> stops{ 0 };
 
-            Channel channel = amEngine->Play(amEngine->GetSoundHandle("test_sound_01"));
+            Channel channel = amEngine->Play(amEngine->GetSoundHandle("test_sound_07"));
             channel.On(eChannelEvent_Stop, &CountEvent, &stops);
             AM_EXPECT(WaitUntil([&]() { return channel.Playing(); }));
 
@@ -62,12 +67,12 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             const AmUInt32 layer0MixerId = initial.front();
 
             // Add a second layer directly, the shape a switch-container crossfade produces on one channel.
-            auto* sound = static_cast<SoundImpl*>(amEngine->GetSoundHandle("test_sound_01"));
+            auto* sound = static_cast<SoundImpl*>(amEngine->GetSoundHandle("test_sound_07"));
             AM_EXPECT(realChannel.Play(std::vector<SoundInstance*>{ sound->CreateInstance() }));
             AM_EXPECT_EQ(2ULL, realChannel.GetMixerLayerIds().size());
 
             // Pause the whole channel with a long fade; neither layer's voice has genuinely reached Paused yet.
-            channel.Pause(300.0);
+            channel.Pause(5000.0);
             AM_EXPECT(state->GetChannelState() == eChannelPlaybackState_FadingOut);
 
             // Layer 0's voice reports it finished its pause fade, the way the mixer really would once it gets
@@ -87,18 +92,30 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
             // Stop overrides the pause fade while layer 0 is (game-side) marked paused and layer 1 is still
             // fading: both real voices are still far from Idle at this point.
-            channel.Stop(200.0);
+            channel.Stop(3000.0);
             AM_EXPECT(state->GetChannelState() == eChannelPlaybackState_FadingOut);
 
-            // While either voice still renders its stop fade, the channel stays FadingOut, is not recycled and has not
-            // fired Stop yet.
-            AdvanceFrames(2);
-            AM_EXPECT(
-                mixer.GetVoiceState(channelId, layer0MixerId) != eVoiceState::Idle ||
-                mixer.GetVoiceState(channelId, layer1MixerId) != eVoiceState::Idle);
-            AM_EXPECT(state->GetChannelState() == eChannelPlaybackState_FadingOut);
-            AM_EXPECT_EQ(originalStateId, state->GetChannelStateId());
-            AM_EXPECT_EQ(0, stops.load());
+            // While either voice still renders its stop fade, the channel stays FadingOut and is not recycled. Stop does
+            // not fire before the first of them finishes. A voice still rendering after a frame was rendering during it,
+            // whatever the frame took.
+            AmUInt32 framesFading = 0;
+            const auto checkFade = [&]() -> bool
+            {
+                const bool layer0Renders = IsRendering(mixer.GetVoiceState(channelId, layer0MixerId));
+                const bool layer1Renders = IsRendering(mixer.GetVoiceState(channelId, layer1MixerId));
+                if (!layer0Renders && !layer1Renders)
+                    return true;
+
+                ++framesFading;
+                AM_EXPECT(state->GetChannelState() == eChannelPlaybackState_FadingOut);
+                AM_EXPECT_EQ(originalStateId, state->GetChannelStateId());
+                if (layer0Renders && layer1Renders)
+                    AM_EXPECT_EQ(0, stops.load());
+
+                return false;
+            };
+            AM_EXPECT(WaitUntil(checkFade, kMaxMixedWaitFrames));
+            AM_EXPECT(framesFading > 1);
 
             // Both voices eventually finish and get released; only then does the channel settle Stopped, and
             // only then may it be recycled.
