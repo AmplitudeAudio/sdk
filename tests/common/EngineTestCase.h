@@ -160,7 +160,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         }
     };
 
-    /// What the tag probe saw on the layer it processed last. The audio thread writes it, the tests read it.
+    /// What the layer probe saw on the layer it processed last. The audio thread writes it, the tests read it.
     struct TagProbeRecord
     {
         std::mutex mutex;
@@ -168,6 +168,9 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         std::vector<AmTagID> tags;
         std::vector<AmTagID> queried; ///< The tags to ask the layer about with HasTag().
         std::vector<bool> answers; ///< The HasTag() answer for each of @c queried.
+        eSpatialization spatialization = eSpatialization_None;
+        AmAttenuationID attenuation = kAmInvalidObjectId;
+        bool hasEffect = false;
 
         static TagProbeRecord& Get()
         {
@@ -185,7 +188,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         }
     };
 
-    /// Passes the buffer through and records the layer's tags into the @c TagProbeRecord.
+    /// Passes the buffer through and records the layer's tags and settings into the @c TagProbeRecord.
     class TagProbeNodeInstance final : public ProcessorNodeInstance
     {
     public:
@@ -200,6 +203,10 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 record.answers.clear();
                 for (const AmTagID tag : record.queried)
                     record.answers.push_back(layer->HasTag(tag));
+                record.spatialization = layer->GetSpatialization();
+                const Attenuation* attenuation = layer->GetAttenuation();
+                record.attenuation = attenuation != nullptr ? attenuation->GetId() : kAmInvalidObjectId;
+                record.hasEffect = layer->GetEffect() != nullptr;
                 record.seen = true;
             }
 
@@ -208,7 +215,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         }
     };
 
-    /// A pass-through node that keeps every channel and records the tags of the layer it runs on.
+    /// A pass-through node that keeps every channel and records the tags and the settings of the layer it runs on.
     class TagProbeNode final : public Node
     {
     public:

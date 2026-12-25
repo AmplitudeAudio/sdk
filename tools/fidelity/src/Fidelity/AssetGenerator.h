@@ -55,6 +55,11 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
     /// Same as the play-all collection, with a sound that cannot start (3 channels) between the two tones.
     constexpr const char* kPlayAllWithBrokenSoundName = "fidelity.play_all_broken";
 
+    /// Same as the play-all collection, with the first tone only, whose entry has its own gain and pitch.
+    constexpr const char* kCollectionEntryName = "fidelity.collection_entry";
+    constexpr double kCollectionEntryGain = 0.25;
+    constexpr double kCollectionEntryPitch = 2.0;
+
     /// Engine name of the first tone played three times in a row.
     constexpr const char* kLoopedToneName = "fidelity.tone_looped";
 
@@ -65,6 +70,10 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
     constexpr const char* kSwitchContainerName = "fidelity.switch_container";
     /// Same container, with the first tone, not looped, for its first state.
     constexpr const char* kOneShotSwitchContainerName = "fidelity.switch_container_one_shot";
+    /// Same container, with the first tone and the looped one, which lasts longer, both for its first state.
+    constexpr const char* kLayeredSwitchContainerName = "fidelity.switch_container_layered";
+    /// Same container, with kCollectionEntryName for its first state.
+    constexpr const char* kCollectionSwitchContainerName = "fidelity.switch_container_collection";
     constexpr const char* kSwitchName = "fidelity.switch";
     constexpr const char* kFirstSwitchStateName = "first";
     constexpr const char* kSecondSwitchStateName = "second";

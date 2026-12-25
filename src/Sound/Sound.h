@@ -19,6 +19,7 @@
 
 #include <atomic>
 #include <functional>
+#include <optional>
 #include <utility>
 
 #include <SparkyStudios/Audio/Amplitude/Core/Codec.h>
@@ -79,6 +80,8 @@ namespace SparkyStudios::Audio::Amplitude
         bool m_loop;
         AmUInt32 m_loopCount;
         const Attenuation* m_attenuation = nullptr;
+        std::optional<RtpcValue> m_collectionGain; ///< Of its entry in the collection a switch container plays, on top of m_gain.
+        std::optional<RtpcValue> m_collectionPitch; ///< Same, on top of m_pitch.
         TagSet m_tags; ///< Effective tags of the sound instance. Null means none.
     };
 
@@ -122,42 +125,6 @@ namespace SparkyStudios::Audio::Amplitude
          * @return SoundInstance* A sound instance which can be played.
          */
         [[nodiscard]] SoundInstance* CreateInstance(const CollectionImpl* collection);
-
-        /**
-         * @brief Create a new SoundInstance from this Sound, with the effective tags replaced.
-         *
-         * The SoundInstance created this way uses the settings of the Sound object, except for its tags.
-         *
-         * @param tags The effective tags of the instance.
-         *
-         * @return SoundInstance* A sound instance which can be played.
-         */
-        [[nodiscard]] SoundInstance* CreateInstance(const TagSet& tags);
-
-        /**
-         * @brief Returns the SoundChunk associated with this Sound
-         * and increment its reference counter.
-         *
-         * If the reference equals 0, the SoundChunk is created.
-         *
-         * This method is used by the SoundInstance to get the SoundChunk
-         * only when the audio file is not streamed.
-         *
-         * @return The SoundChunk of this sound.
-         */
-        SoundChunk* AcquireSoundData();
-
-        /**
-         * @brief Decrements the SoundChunk's reference counter.
-         *
-         * If the reference counter reaches 0, the SoundChunk is deleted.
-         *
-         * This method is used by the SoundInstance to get the SoundChunk
-         * only when the audio file is not streamed.
-         *
-         * @return The SoundChunk of this sound.
-         */
-        void ReleaseSoundData();
 
         /**
          * @copydoc Asset::GetId

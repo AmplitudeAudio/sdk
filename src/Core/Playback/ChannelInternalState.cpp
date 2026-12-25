@@ -437,7 +437,12 @@ namespace SparkyStudios::Audio::Amplitude
         _realGain = _gain;
 
         if (!_realChannel.ResumeWithFade(duration, clock))
+        {
+            if (WaitsForSwitch())
+                Resume();
+
             return;
+        }
 
         _channelState = eChannelPlaybackState_FadingIn;
         AmTime delay = 0.0;
@@ -487,14 +492,14 @@ namespace SparkyStudios::Audio::Amplitude
         };
 
         // No voice can take the command yet: keep it for the next one that starts.
-        if (scheduled && (_startExpected || !Valid()))
+        if (scheduled && (_startExpected || !Valid() || WaitsForSwitch()))
         {
             keepScheduledCommand();
             return;
         }
 
         // A channel that has not started has nothing to fade.
-        if (_startExpected || (clock == kVoiceAsap && _realGain <= kEpsilon) || !Valid())
+        if (_startExpected || (clock == kVoiceAsap && _realGain <= kEpsilon) || !Valid() || WaitsForSwitch())
         {
             if (targetState == eChannelPlaybackState_Stopped)
                 return Halt();
@@ -544,7 +549,7 @@ namespace SparkyStudios::Audio::Amplitude
 
         // A channel that lost its real channel since the command was scheduled has nothing rendering to fade, and the
         // voice that carried the command is gone: resolve the command here.
-        if (!Valid())
+        if (!Valid() || WaitsForSwitch())
         {
             if (_scheduledTarget == eChannelPlaybackState_Stopped)
             {
@@ -898,7 +903,8 @@ namespace SparkyStudios::Audio::Amplitude
                 // Build a map for faster layer lookup, before the outgoing items' layers are faded out.
                 std::unordered_map<AmObjectID, AmUInt32> soundToLayer;
                 for (const auto& [layerId, layerData] : _realChannel._layers)
-                    soundToLayer[layerData.soundInstance->GetSettings().m_id] = layerId;
+                    if (!layerData.stopping)
+                        soundToLayer[layerData.soundInstance->GetSettings().m_id] = layerId;
 
                 for (const auto& item : previousItems)
                 {
@@ -1090,7 +1096,7 @@ namespace SparkyStudios::Audio::Amplitude
             }
             else if (IsReal())
             {
-                if (!_realChannel.Playing())
+                if (!_realChannel.Playing() && (_channelState == eChannelPlaybackState_FadingOut || !WaitsForSwitch()))
                     SettleStopped();
             }
             else if (!_virtualCursor.IsAnchored())
@@ -1156,6 +1162,13 @@ namespace SparkyStudios::Audio::Amplitude
     bool ChannelInternalState::IsFadingOutToStopped() const
     {
         return _channelState == eChannelPlaybackState_FadingOut && _targetFadeOutState == eChannelPlaybackState_Stopped;
+    }
+
+    bool ChannelInternalState::WaitsForSwitch() const
+    {
+        return _switchContainer != nullptr && _playingSwitchContainerStateId != kAmInvalidObjectId &&
+            _switchContainer->GetDefinition()->update_behavior() == SwitchContainerUpdateBehavior_UpdateOnChange &&
+            _switchContainer->GetSoundObjects(_playingSwitchContainerStateId).empty();
     }
 
     void ChannelInternalState::SettleStopped()
@@ -1308,7 +1321,8 @@ namespace SparkyStudios::Audio::Amplitude
             SoundImpl* sound;
             std::span<const AmTagID> collectionTags;
 
-            if (Collection* collection = _engine->GetCollectionHandle(item.m_id); collection != nullptr)
+            auto* collection = static_cast<CollectionImpl*>(_engine->GetCollectionHandle(item.m_id));
+            if (collection != nullptr)
             {
                 collectionTags = collection->GetTags();
                 sound = _entity.Valid() ? static_cast<SoundImpl*>(collection->SelectFromEntity(_entity, _realChannel._playedSounds))
@@ -1322,6 +1336,9 @@ namespace SparkyStudios::Audio::Amplitude
             if (!sound)
             {
                 amLogError("Unable to find a sound object with id: " AM_ID_CHAR_FMT, item.m_id);
+                for (SoundInstance* instance : instances)
+                    SoundImpl::DestroyInstance(instance);
+
                 return false;
             }
 
@@ -1340,9 +1357,19 @@ namespace SparkyStudios::Audio::Amplitude
             settings.m_effectID = definition->effect();
             settings.m_tags = UnionTags({ sound->GetTags(), collectionTags, _switchContainer->GetTags() });
 
+            if (collection != nullptr)
+            {
+                const SoundInstanceSettings& entry = collection->GetSoundSettings(sound->GetId());
+                settings.m_collectionGain = entry.m_gain;
+                settings.m_collectionPitch = entry.m_pitch;
+            }
+
             instances.push_back(ampoolnew(
                 eMemoryPoolKind_Amplimix, SoundInstance, sound, settings, static_cast<const EffectImpl*>(_switchContainer->GetEffect())));
         }
+
+        if (instances.empty())
+            return false;
 
         RealChannelPlayOptions options = TakeStartOptions();
         options.fadeIn = AM_MAX(options.fadeIn, fadeIn);
@@ -1374,7 +1401,7 @@ namespace SparkyStudios::Audio::Amplitude
             _playingSwitchContainerStateId = stateId != kAmInvalidObjectId ? stateId : definition->default_switch_state();
             const std::vector<SwitchContainerItem>& items = _switchContainer->GetSoundObjects(_playingSwitchContainerStateId);
 
-            return PlaySwitchContainerStateUpdate({}, items);
+            return WaitsForSwitch() || PlaySwitchContainerStateUpdate({}, items);
         }
 
         _awaitsRealChannel = true;
@@ -1412,8 +1439,7 @@ namespace SparkyStudios::Audio::Amplitude
                 return false;
             }
 
-            // The sound plays with its own settings; the collection adds its tags to the effective ones.
-            SoundInstance* instance = sound->CreateInstance(UnionTags({ sound->GetTags(), _collection->GetTags() }));
+            SoundInstance* instance = sound->CreateInstance(_collection);
 
             if (_realChannel.Play(instance, kAmInvalidObjectId, options))
                 return true;

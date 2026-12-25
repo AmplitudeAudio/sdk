@@ -167,6 +167,16 @@ namespace SparkyStudios::Audio::Amplitude
         [[nodiscard]] const std::vector<AmSoundID>& GetSounds() const override;
 
         /**
+         * @brief Gets the settings of the entry of the given sound.
+         *
+         * @param[in] id The ID of a sound of this collection.
+         */
+        [[nodiscard]] const SoundInstanceSettings& GetSoundSettings(AmSoundID id) const
+        {
+            return _soundSettings.at(id);
+        }
+
+        /**
          * @copydoc AssetImpl::LoadDefinition
          */
         bool LoadDefinition(const CollectionDefinition* definition, std::shared_ptr<EngineInternalState> state) override;

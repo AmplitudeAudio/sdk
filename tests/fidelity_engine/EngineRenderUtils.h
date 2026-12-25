@@ -49,6 +49,20 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         return peak;
     }
 
+    /// Counts the sign changes of the first output channel between two samples.
+    inline std::size_t ZeroCrossings(const Fidelity::RenderOutcome& outcome, std::size_t from, std::size_t to)
+    {
+        std::size_t count = 0;
+        if (!outcome.capture.channels.empty())
+        {
+            const auto& samples = outcome.capture.channels[0];
+            for (std::size_t i = from + 1; i < std::min(to, samples.size()); ++i)
+                count += (samples[i - 1] < 0.0f) != (samples[i] < 0.0f) ? 1 : 0;
+        }
+
+        return count;
+    }
+
     /// Takes every real channel with a loop played at @p gain.
     inline std::vector<Channel> FillRealChannels(float gain)
     {

@@ -1718,7 +1718,7 @@ namespace SparkyStudios::Audio::Amplitude
         const SoundInstance* sound = layer->snd->sound.get();
         amLogDebug("Ended sound: '%s'.", sound->GetSound()->GetName().c_str());
 
-        // PlayAll collections chain the next sound; everything else ends with its sound.
+        // PlayAll collections chain the next sound, switch containers end with their last one, everything else with its sound.
         const bool stopping = _engineState != nullptr && _engineState->stopping.load(std::memory_order_acquire);
         const CollectionImpl* collection = channelState->GetCollection();
         const bool playsAll = collection != nullptr && collection->GetDefinition()->play_mode() == CollectionPlayMode_PlayAll;
@@ -1727,6 +1727,9 @@ namespace SparkyStudios::Audio::Amplitude
         RealChannel& realChannel = channelState->GetRealChannel();
         if (!stopping && (playsAll || channelState->GetSwitchContainer() != nullptr) && realChannel.IsLayerStopping(mixerLayerId))
             return;
+
+        if (!stopping && channelState->GetSwitchContainer() != nullptr && realChannel.HasOtherLayer(mixerLayerId))
+            return realChannel.StopMixerLayer(mixerLayerId);
 
         if (playsAll && !stopping)
         {

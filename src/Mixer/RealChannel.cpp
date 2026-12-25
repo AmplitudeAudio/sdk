@@ -33,6 +33,29 @@
 
 namespace SparkyStudios::Audio::Amplitude
 {
+    namespace
+    {
+        /// The gain of a sound in a container is the one of its entry, on top of the one of the channel.
+        AmReal32 WithEntryGain(const SoundInstance* sound, AmReal32 gain)
+        {
+            const SoundInstanceSettings& settings = sound->GetSettings();
+            if (settings.m_collectionGain)
+                gain *= settings.m_collectionGain->GetValue();
+
+            return settings.m_kind != SoundKind::Standalone ? gain * settings.m_gain.GetValue() : gain;
+        }
+
+        /// The pitch of a sound in a container is the one of its entry, on top of the one of the channel.
+        AmReal32 WithEntryPitch(const SoundInstance* sound, AmReal32 pitch)
+        {
+            const SoundInstanceSettings& settings = sound->GetSettings();
+            if (settings.m_collectionPitch)
+                pitch *= settings.m_collectionPitch->GetValue();
+
+            return settings.m_kind != SoundKind::Standalone ? pitch * settings.m_pitch.GetValue() : pitch;
+        }
+    } // namespace
+
     RealChannel::RealChannel()
         : RealChannel(nullptr)
     {}
@@ -157,8 +180,8 @@ namespace SparkyStudios::Audio::Amplitude
         VoiceStartOptions options;
         options.loop = data.isLoop;
         options.loopCount = sound->GetSettings().m_loopCount;
-        options.gain = GetGain(layer);
-        options.pitch = _pitch;
+        options.gain = WithEntryGain(sound, data.gain);
+        options.pitch = WithEntryPitch(sound, _pitch);
         options.speed = _playSpeed;
         options.faderName = _parentChannelState->GetFaderName();
         options.fadeIn = playOptions.fadeIn;
@@ -291,11 +314,7 @@ namespace SparkyStudios::Audio::Amplitude
     void RealChannel::SetGain(AmReal32 gain, AmUInt32 layer)
     {
         auto& data = _layers.at(layer);
-        AmReal32 finalGain = gain;
-        if (data.soundInstance->GetSettings().m_kind != SoundKind::Standalone)
-            finalGain = gain * data.soundInstance->GetSettings().m_gain.GetValue();
-
-        _mixer->SetGain(_channelId, data.mixerLayerId, finalGain);
+        _mixer->SetGain(_channelId, data.mixerLayerId, WithEntryGain(data.soundInstance, gain));
         data.gain = gain;
     }
 
@@ -474,6 +493,15 @@ namespace SparkyStudios::Audio::Amplitude
         return false;
     }
 
+    bool RealChannel::HasOtherLayer(AmUInt32 mixerLayerId) const
+    {
+        for (const auto& [index, data] : _layers)
+            if (data.mixerLayerId != mixerLayerId && data.mixerLayerId != kAmInvalidObjectId && !data.stopping)
+                return true;
+
+        return false;
+    }
+
     void RealChannel::StopMixerLayer(AmUInt32 mixerLayerId)
     {
         for (const auto& [index, data] : _layers)
@@ -567,11 +595,7 @@ namespace SparkyStudios::Audio::Amplitude
             if (data.mixerLayerId == 0)
                 continue;
 
-            AmReal32 finalPitch = pitch;
-            if (data.soundInstance->GetSettings().m_kind != SoundKind::Standalone)
-                finalPitch = pitch * data.soundInstance->GetSettings().m_pitch.GetValue();
-
-            _mixer->SetPitch(_channelId, data.mixerLayerId, finalPitch);
+            _mixer->SetPitch(_channelId, data.mixerLayerId, WithEntryPitch(data.soundInstance, pitch));
         }
 
         _pitch = pitch;

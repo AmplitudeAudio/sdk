@@ -22,19 +22,6 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 {
     using namespace SparkyStudios::Audio::Amplitude::Fidelity;
 
-    namespace
-    {
-        std::size_t ZeroCrossings(const RenderOutcome& outcome, std::size_t from, std::size_t to)
-        {
-            const auto& samples = outcome.capture.channels[0];
-            std::size_t count = 0;
-            for (std::size_t i = from + 1; i < to; ++i)
-                count += (samples[i - 1] < 0.0f) != (samples[i] < 0.0f) ? 1 : 0;
-
-            return count;
-        }
-    } // namespace
-
     // The collection holds a 500 Hz tone, then a 2 kHz one, 12000 samples each.
     AM_TEST_CASE(PureUnitTestCase, fidelity_engine, play_all_collection_plays_every_sound)
     {

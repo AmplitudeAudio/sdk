@@ -515,6 +515,11 @@ namespace SparkyStudios::Audio::Amplitude
          */
         void ActivateScheduledCommand();
 
+        /**
+         * @brief Whether this channel plays a switch container which is silent until its switch goes to another state.
+         */
+        [[nodiscard]] bool WaitsForSwitch() const;
+
         // Whether this channel is currently fading out toward Stopped: Pause()/Resume()/FadeIn() must do nothing
         // while a stop fade owns the channel.
         [[nodiscard]] bool IsFadingOutToStopped() const;

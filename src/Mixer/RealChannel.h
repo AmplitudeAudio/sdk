@@ -205,6 +205,13 @@ namespace SparkyStudios::Audio::Amplitude
         [[nodiscard]] bool IsLayerStopping(AmUInt32 mixerLayerId) const;
 
         /**
+         * @brief Checks if the channel has a layer other than the given one, which is not on its way out.
+         *
+         * @param[in] mixerLayerId The mixer layer to ignore.
+         */
+        [[nodiscard]] bool HasOtherLayer(AmUInt32 mixerLayerId) const;
+
+        /**
          * @brief Stops a single layer with the shortest fade.
          *
          * @param[in] mixerLayerId The mixer layer id.

@@ -38,6 +38,9 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
         constexpr std::uint64_t kSecondSwitchStateId = 9205;
         constexpr std::uint64_t kPlayAllWithBrokenSoundId = 9206;
         constexpr std::uint64_t kOneShotSwitchContainerId = 9207;
+        constexpr std::uint64_t kCollectionEntryId = 9208;
+        constexpr std::uint64_t kLayeredSwitchContainerId = 9209;
+        constexpr std::uint64_t kCollectionSwitchContainerId = 9210;
 
         bool WriteIfChanged(const std::filesystem::path& path, std::string_view content)
         {
@@ -206,12 +209,13 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
             return specs;
         }
 
-        std::string PlayAllCollectionJson(std::uint64_t id, const char* name, const std::vector<std::uint64_t>& soundIds)
+        std::string PlayAllCollectionJson(
+            std::uint64_t id, const char* name, const std::vector<std::uint64_t>& soundIds, double entryGain = 1.0, double entryPitch = 1.0)
         {
-            const auto entry = [](std::uint64_t sound)
+            const auto entry = [&](std::uint64_t sound)
             {
-                return "{\"sound\":" + std::to_string(sound) +
-                    ",\"gain\":{\"kind\":\"Static\",\"value\":1},\"pitch\":{\"kind\":\"Static\",\"value\":1}}";
+                return "{\"sound\":" + std::to_string(sound) + ",\"gain\":{\"kind\":\"Static\",\"value\":" + JsonNumber(entryGain) +
+                    "},\"pitch\":{\"kind\":\"Static\",\"value\":" + JsonNumber(entryPitch) + "}}";
             };
 
             std::string types;
@@ -240,7 +244,9 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
             return json.str();
         }
 
-        std::string SwitchContainerJson(std::uint64_t id, const char* name, std::uint64_t firstSound, std::uint64_t secondSound)
+        std::string SwitchContainerJson(
+            std::uint64_t id, const char* name, std::uint64_t firstSound, std::uint64_t secondSound,
+            std::uint64_t secondSoundState = kSecondSwitchStateId)
         {
             const auto entry = [](std::uint64_t sound, std::uint64_t state)
             {
@@ -257,7 +263,7 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
                  << "\"bus\":1,\"priority\":{\"kind\":\"Static\",\"value\":1},\"spatialization\":0,\"attenuation\":0,\"scope\":0,"
                  << "\"fader\":\"Linear\",\"update_behavior\":\"UpdateOnChange\",\"switch_group\":" << kSwitchId
                  << ",\"default_switch_state\":" << kFirstSwitchStateId << ",\"entries\":[" << entry(firstSound, kFirstSwitchStateId) << ","
-                 << entry(secondSound, kSecondSwitchStateId) << "]}\n";
+                 << entry(secondSound, secondSoundState) << "]}\n";
             return json.str();
         }
     } // namespace
@@ -351,8 +357,10 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
         std::ostringstream bank;
         // The engine reads every list of a soundbank without a null check, so the empty ones are written explicitly.
         bank << "{\"id\":" << kSoundBankId << ",\"name\":\"fidelity\","
-             << "\"switch_containers\":[\"fidelity.amswitchcontainer\",\"fidelity_one_shot.amswitchcontainer\"],"
-             << "\"collections\":[\"fidelity_play_all.amcollection\",\"fidelity_play_all_broken.amcollection\"],"
+             << "\"switch_containers\":[\"fidelity.amswitchcontainer\",\"fidelity_one_shot.amswitchcontainer\","
+             << "\"fidelity_layered.amswitchcontainer\",\"fidelity_collection.amswitchcontainer\"],"
+             << "\"collections\":[\"fidelity_play_all.amcollection\",\"fidelity_play_all_broken.amcollection\","
+             << "\"fidelity_collection_entry.amcollection\"],"
              << "\"events\":[],\"attenuators\":[],\"switches\":[\"fidelity.amswitch\"],"
              << "\"rtpc\":[\"fidelity_pitch.amrtpc\",\"fidelity_spread.amrtpc\"],\"effects\":[],\"sounds\":[";
 
@@ -402,6 +410,9 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
         const std::string playAll = PlayAllCollectionJson(kPlayAllCollectionId, kPlayAllCollectionName, { firstToneId, firstToneId + 1 });
         const std::string playAllWithBrokenSound = PlayAllCollectionJson(
             kPlayAllWithBrokenSoundId, kPlayAllWithBrokenSoundName, { firstToneId, firstToneId + 5, firstToneId + 1 });
+        const std::string collectionEntry =
+            PlayAllCollectionJson(kCollectionEntryId, kCollectionEntryName, { firstToneId }, kCollectionEntryGain, kCollectionEntryPitch);
+        ok = WriteIfChanged(collections / "fidelity_collection_entry.json", collectionEntry) && ok;
         ok = WriteIfChanged(collections / "fidelity_play_all.json", playAll) && ok;
         ok = WriteIfChanged(collections / "fidelity_play_all_broken.json", playAllWithBrokenSound) && ok;
         ok = WriteIfChanged(switches / "fidelity.json", SwitchJson()) && ok;
@@ -412,6 +423,14 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
             SwitchContainerJson(kOneShotSwitchContainerId, kOneShotSwitchContainerName, firstToneId, loopSoundId);
         ok = WriteIfChanged(containers / "fidelity.json", container) && ok;
         ok = WriteIfChanged(containers / "fidelity_one_shot.json", oneShotContainer) && ok;
+
+        const std::string layeredContainer = SwitchContainerJson(
+            kLayeredSwitchContainerId, kLayeredSwitchContainerName, firstToneId, firstToneId + 6, kFirstSwitchStateId);
+        ok = WriteIfChanged(containers / "fidelity_layered.json", layeredContainer) && ok;
+
+        const std::string collectionContainer =
+            SwitchContainerJson(kCollectionSwitchContainerId, kCollectionSwitchContainerName, kCollectionEntryId, loopSoundId);
+        ok = WriteIfChanged(containers / "fidelity_collection.json", collectionContainer) && ok;
 
         bank << ",\"fidelity/glide.amsound\",\"fidelity/positional_sine.amsound\",\"fidelity/spread_sweep.amsound\","
              << "\"fidelity/hrtf_noise.amsound\"]}\n";
