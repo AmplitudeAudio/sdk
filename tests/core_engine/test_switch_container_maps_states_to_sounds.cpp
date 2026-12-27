@@ -38,30 +38,32 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(container->GetSpatialization() == eSpatialization_Position);
             AM_EXPECT(container->GetScope() == eScope_Entity);
 
-            // State 4 (grass) should map to collection 1003
-            {
-                const auto& items = container->GetSoundObjects(4);
-                AM_EXPECT(items.size() == 1);
-                AM_EXPECT_EQ(items[0].m_id, static_cast<AmObjectID>(1003));
-            }
-
-            // State 5 (snow) should map to collection 1004
-            {
-                const auto& items = container->GetSoundObjects(5);
-                AM_EXPECT(items.size() == 1);
-                AM_EXPECT_EQ(items[0].m_id, static_cast<AmObjectID>(1004));
-            }
-
-            // State 3 (metal) should map to collection 1005
-            {
-                const auto& items = container->GetSoundObjects(3);
-                AM_EXPECT(items.size() == 1);
-                AM_EXPECT_EQ(items[0].m_id, static_cast<AmObjectID>(1005));
-            }
+            ExpectCollection(container, "grass", 1003);
+            ExpectCollection(container, "snow", 1004);
+            ExpectCollection(container, "metal", 1005);
 
             // Faders should be valid for each entry
             AM_EXPECT_NOT(container->GetFaderIn(1003) == nullptr);
             AM_EXPECT_NOT(container->GetFaderOut(1003) == nullptr);
+        }
+
+    private:
+        void ExpectCollection(SwitchContainerHandle container, const AmString& stateName, AmObjectID collection)
+        {
+            for (const SwitchState& state : container->GetSwitch()->GetSwitchStates())
+            {
+                if (state.m_name != stateName)
+                    continue;
+
+                const auto& items = container->GetSoundObjects(state.m_id);
+                AM_EXPECT_EQ(static_cast<AmSize>(1), items.size());
+                if (!items.empty())
+                    AM_EXPECT_EQ(items[0].m_id, collection);
+
+                return;
+            }
+
+            AM_EXPECT(false);
         }
     };
 
