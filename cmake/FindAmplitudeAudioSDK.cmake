@@ -12,8 +12,16 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Amplitude installation path
-set(AM_SDK_PLATFORM "" CACHE STRING "The platform to use for the Amplitude Audio SDK libraries.")
+# An empty value in the cache would hide the detected one.
+if(NOT AM_SDK_PLATFORM)
+    unset(AM_SDK_PLATFORM CACHE)
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/DetectPlatform.cmake")
+
+if(NOT (AM_ARCH_X86 OR AM_ARCH_X86_64 OR AM_ARCH_ARM))
+    message(FATAL_ERROR "Unable to detect the target architecture. Set CMAKE_SYSTEM_PROCESSOR, or CMAKE_OSX_ARCHITECTURES to a single architecture on Apple platforms.")
+endif()
 
 # Check for a known file in the SDK path to verify the path
 function(is_valid_sdk sdk_path is_valid)
@@ -54,10 +62,23 @@ endif()
 message(STATUS "Using Amplitude Audio SDK at ${AM_SDK_PATH}")
 set(AmplitudeAudioSDK_FOUND TRUE)
 
-set(AMPLITUDE_COMPILE_DEFINITIONS
-    $<$<CONFIG:RELEASE>:AM_NO_ASSERTS>
-    $<$<CONFIG:RELEASE>:AM_NO_MEMORY_STATS>
+# The public headers must see the same definitions as the library. All these configurations use the release one.
+set(AMPLITUDE_COMPILE_DEFINITIONS "")
+foreach(config RELEASE PROFILE MINSIZEREL RELWITHDEBINFO)
+    list(APPEND AMPLITUDE_COMPILE_DEFINITIONS
+        $<$<CONFIG:${config}>:AM_NO_ASSERTS>
+        $<$<CONFIG:${config}>:AM_NO_MEMORY_STATS>
+    )
+endforeach()
+
+foreach(definition
+    AM_PLATFORM_WIN AM_PLATFORM_LINUX AM_PLATFORM_APPLE AM_PLATFORM_MACOS AM_PLATFORM_IOS AM_PLATFORM_ANDROID AM_PLATFORM_UNIX
+    AM_PLATFORM_EMSCRIPTEN
+    AM_COMPILER_CLANG AM_COMPILER_GCC AM_COMPILER_MSVC
+    AM_ARCH_X86 AM_ARCH_X86_64 AM_ARCH_ARM_64 AM_ARCH_ARM_V7 AM_ARCH_ARM
 )
+    list(APPEND AMPLITUDE_COMPILE_DEFINITIONS "${definition}=${${definition}}")
+endforeach()
 
 # Use these to get the parent path and folder name before adding the external 3rd party target.
 get_filename_component(AMPLITUDE_INSTALL_ROOT ${AM_SDK_PATH} DIRECTORY)
