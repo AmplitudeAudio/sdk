@@ -46,7 +46,7 @@ namespace SparkyStudios::Audio::Amplitude
      *
      * @ingroup dsp
      */
-    class Convolver
+    class AM_API_PUBLIC Convolver
     {
     public:
         /**

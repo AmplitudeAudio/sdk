@@ -31,7 +31,7 @@ namespace SparkyStudios::Audio::Amplitude
      *
      * @ingroup dsp
      */
-    class AudioConverter final
+    class AM_API_PUBLIC AudioConverter final
     {
     public:
         /**
