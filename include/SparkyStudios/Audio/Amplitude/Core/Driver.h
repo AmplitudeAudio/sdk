@@ -123,8 +123,9 @@ namespace SparkyStudios::Audio::Amplitude
         /**
          * @brief Choose the most preferred audio driver.
          *
-         * This method will return the driver instance corresponding to the name provided in the loaded
-         * engine configuration. [Read this page](/project/engine-config/#driver) to learn more.
+         * The engine uses this driver when its configuration names none, or names one which is not registered.
+         * It is the driver given to @c SetDefault(), or MiniAudio if there is none.
+         * [Read this page](/project/engine-config/#driver) to learn more.
          *
          * @return The default audio driver.
          */
@@ -140,10 +141,9 @@ namespace SparkyStudios::Audio::Amplitude
         static std::shared_ptr<Driver> Find(const AmString& name);
 
         /**
-         * @brief Set the default diver to use in the engine.
+         * @brief Set the default driver to use in the engine.
          *
-         * This method will overwrite the default
-         * driver set from the loaded engine configuration.
+         * The driver named by the engine configuration has priority over it.
          *
          * @param[in] name The name of the audio driver. Must be
          * registered before.
@@ -153,9 +153,7 @@ namespace SparkyStudios::Audio::Amplitude
         /**
          * @brief Resets the default driver setting.
          *
-         * After calling this method, @c Default() will return
-         * the last registered driver
-         * instead of a specifically set default.
+         * After calling this method, @c Default() returns the MiniAudio driver again.
          */
         static void ResetDefault();
 

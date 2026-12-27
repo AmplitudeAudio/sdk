@@ -107,6 +107,10 @@ namespace SparkyStudios::Audio::Amplitude
             if (const auto& it = drivers.find(defaultName); it != drivers.end())
                 return it->second;
 
+        // The null driver is always registered next to it, and must not silence a game that chose none.
+        if (const auto& it = drivers.find("miniaudio"); it != drivers.end())
+            return it->second;
+
         return drivers.rbegin()->second;
     }
 
