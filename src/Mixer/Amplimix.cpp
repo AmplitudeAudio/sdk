@@ -166,10 +166,7 @@ namespace SparkyStudios::Audio::Amplitude
             _device.mRequestedOutputFormat = PlaybackOutputFormat::Default;
 
         // Store the resampler name
-        if (config->mixer()->resampler() != nullptr && !config->mixer()->resampler()->empty())
-            _resamplerName = config->mixer()->resampler()->str();
-        else
-            _resamplerName = "default";
+        _resamplerName = _engineState->resampler;
 
         _maxInstancePipelines = config->mixer()->max_instance_pipelines();
 

@@ -1114,6 +1114,12 @@ namespace SparkyStudios::Audio::Amplitude
         else
             _state->resampler = "default";
 
+        if (Resampler::Find(_state->resampler) == nullptr)
+        {
+            amLogWarning("The resampler '%s' is not registered. Using the default resampler.", _state->resampler.c_str());
+            _state->resampler = "default";
+        }
+
         if (const auto* hrtfConfig = config->hrtf(); hrtfConfig != nullptr)
         {
             // Store the HRIR sampling mode
