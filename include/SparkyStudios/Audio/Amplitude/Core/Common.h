@@ -490,8 +490,8 @@ namespace SparkyStudios::Audio::Amplitude
         /**
          * @brief 3D binaural panning using second-order HRTF.
          *
-         * @note The Ambisonic decoder will use a virtual array of 12 loudspeakers
-         * arranged in a dodecahedral configuration (using the faces of the dodecahedron).
+         * @note The Ambisonic decoder will use a virtual array of 20 loudspeakers
+         * arranged at the vertices of a dodecahedron.
          */
         ePanningMode_BinauralMediumQuality = 2,
 

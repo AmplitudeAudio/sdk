@@ -24,7 +24,7 @@ enum PanningMode: byte {
   BinauralLowQuality = 1,
 
   /// HRTF based panning using second-order Ambisonics, over a virtual array of
-  /// 12 loudspeakers arranged in a dodecahedral configuration (using faces of the dodecahedron).
+  /// 20 loudspeakers arranged at the vertices of a dodecahedron.
   BinauralMediumQuality = 2,
 
   /// HRTF based panning using third-order Ambisonics, over a virtual array of
@@ -100,7 +100,7 @@ table CurveDefinition {
 
 /// Defines the settings fo a fade transition.
 table FadeTransitionSettings {
-  /// The transition duration in seconds.
+  /// The transition duration in milliseconds.
   duration:double = 0;
 
   /// The fader algorithm to use during the transition.
