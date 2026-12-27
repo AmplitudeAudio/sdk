@@ -60,6 +60,7 @@ namespace SparkyStudios::Audio::Amplitude
         AmUInt64 maxBlockFrames = 1024;   ///< Largest block BeginBlock() may be given.
         AmString resamplerName = "default";
         std::shared_ptr<FaderInstance> curve; ///< Transport fade curve; null is linear.
+        std::shared_ptr<FaderInstance> fadeInCurve; ///< Curve of fadeIn; null uses curve.
         AmReal64 speed = 1.0;             ///< Initial pitch times playback speed.
         AmUInt32 layer = 0;               ///< Stamped on events.
         AmUInt32 id = 0;                  ///< Stamped on events.
@@ -276,7 +277,7 @@ namespace SparkyStudios::Audio::Amplitude
         void StartPlaying(AmUInt64 frame);
         [[nodiscard]] AmUInt64 GetStartPositionAt(AmUInt64 frame) const;
         [[nodiscard]] AmUInt64 GetReportedPosition(const VoiceStreamSlot& slot, AmUInt64 frame) const;
-        void BeginFade(AmReal32 target, AmTime duration, AmUInt64 frame, eVoiceFadeTarget fadeTarget);
+        void BeginFade(AmReal32 target, AmTime duration, AmUInt64 frame, eVoiceFadeTarget fadeTarget, FaderInstance* curve = nullptr);
         void FinishFade(AmUInt64 frame);
         void Finish(AmUInt64 frame);
         void Post(

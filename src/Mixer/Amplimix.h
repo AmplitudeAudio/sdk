@@ -83,6 +83,7 @@ namespace SparkyStudios::Audio::Amplitude
                                                   ///< the voice advances it to its real start frame.
         AmTime fadeIn = 0.0; ///< Milliseconds; 0 starts at unity.
         AmString faderName; ///< Transport fade curve; empty is linear.
+        AmString fadeInFaderName; ///< Curve of fadeIn; empty uses faderName.
     };
 
     class AmplimixLayerImpl final : public AmplimixLayer
@@ -92,6 +93,7 @@ namespace SparkyStudios::Audio::Amplitude
         std::atomic<eLayerSlot> slot{ eLayerSlot::Free }; // Live from StartVoice() until Destroy()
         std::atomic<bool> detached{ false }; // set by the audio thread once it no longer touches the layer
         Voice* voice = nullptr; // created by StartVoice() (game thread), deleted by Destroy()
+        std::shared_ptr<FaderInstance> fadeOutCurve; // set once by FadeOutVoice(): the voice reads it until Destroy()
         AmReal32 currentSpeed = 1.0f; // smoothed pitch x play speed, audio thread
         std::atomic<eVoiceState> voiceState{ eVoiceState::Idle }; // voice state after the last block, for any thread
         std::atomic<AmUInt64> voicePosition{ 0 }; // voice source position after the last block, for any thread
@@ -419,7 +421,18 @@ namespace SparkyStudios::Audio::Amplitude
             AmTime duration = 0.0,
             AmUInt64 position = 0,
             AmUInt64 frame = kVoiceAsap,
-            StreamSource* stream = nullptr);
+            StreamSource* stream = nullptr,
+            FaderInstance* curve = nullptr);
+
+        /**
+         * @brief Fades a voice out to a stop with a curve of its own, instead of the one it was started with (game thread).
+         *
+         * @param id The owner id checked against the layer.
+         * @param layer The layer handle.
+         * @param duration The fade duration, in milliseconds.
+         * @param faderName The name of the fader to use.
+         */
+        void FadeOutVoice(AmUInt32 id, AmUInt32 layer, AmTime duration, const AmString& faderName);
 
         /**
          * @brief Seeks a voice to a source position (game thread).

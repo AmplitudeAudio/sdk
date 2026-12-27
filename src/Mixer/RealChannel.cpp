@@ -116,8 +116,12 @@ namespace SparkyStudios::Audio::Amplitude
     }
 
     bool RealChannel::Play(
-        const std::vector<SoundInstance*>& instances, const RealChannelPlayOptions& options, std::vector<SoundInstance*>* owned)
+        const std::vector<SoundInstance*>& instances,
+        const std::vector<RealChannelPlayOptions>& options,
+        std::vector<SoundInstance*>* owned)
     {
+        AMPLITUDE_ASSERT(instances.size() == options.size());
+
         if (instances.empty())
             return false;
 
@@ -125,10 +129,10 @@ namespace SparkyStudios::Audio::Amplitude
         std::vector<AmUInt32> layers;
         layers.reserve(instances.size());
 
-        for (SoundInstance* instance : instances)
+        for (std::size_t index = 0; index < instances.size(); ++index)
         {
             // A failed Play(instance, layer) removes its own layer: only the layers started before it remain.
-            if (!Play(instance, layer, options))
+            if (!Play(instances[index], layer, options[index]))
             {
                 // Each started layer owns its sound instance and deletes it with the layer: the caller must not.
                 for (std::size_t i = 0; i < layers.size(); ++i)
@@ -185,6 +189,7 @@ namespace SparkyStudios::Audio::Amplitude
         options.speed = _playSpeed;
         options.faderName = _parentChannelState->GetFaderName();
         options.fadeIn = playOptions.fadeIn;
+        options.fadeInFaderName = playOptions.fadeInFader;
         options.startPosition = playOptions.startPosition;
         options.startPositionClock = playOptions.startPositionClock;
         options.startFrame = playOptions.startFrame;
@@ -442,7 +447,7 @@ namespace SparkyStudios::Audio::Amplitude
         return any;
     }
 
-    void RealChannel::FadeOutLayer(AmUInt32 layer, AmTime duration)
+    void RealChannel::FadeOutLayer(AmUInt32 layer, AmTime duration, const AmString& fader)
     {
         AMPLITUDE_ASSERT(Valid());
         auto& data = _layers.at(layer);
@@ -451,7 +456,7 @@ namespace SparkyStudios::Audio::Amplitude
         if (data.mixerLayerId == kAmInvalidObjectId)
             return;
 
-        _mixer->PostVoiceCommand(_channelId, data.mixerLayerId, eVoiceCommandKind::Stop, duration);
+        _mixer->FadeOutVoice(_channelId, data.mixerLayerId, duration, fader);
 
         data.stopping = true;
     }
@@ -505,8 +510,13 @@ namespace SparkyStudios::Audio::Amplitude
     void RealChannel::StopMixerLayer(AmUInt32 mixerLayerId)
     {
         for (const auto& [index, data] : _layers)
-            if (data.mixerLayerId == mixerLayerId)
-                return FadeOutLayer(index, 0.0);
+        {
+            if (data.mixerLayerId != mixerLayerId)
+                continue;
+
+            Halt(index);
+            return;
+        }
     }
 
     void RealChannel::MarkLayerPaused(AmUInt32 mixerLayerId)

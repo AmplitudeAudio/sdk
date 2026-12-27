@@ -49,10 +49,10 @@ First release of the Amplitude Audio SDK, a cross-platform and data-driven audio
 - Collections play one or all of their sounds, at random (with weights, and without repeating the last ones) or in
   sequence. The sounds play with the bus, effect, attenuation, spatialization and priority of the collection, and with
   the gain and pitch of their entry on top of those of the collection. Their own ones are ignored.
-- Switch containers choose what to play from the state of a switch, and can fade to the new state while playing. They
-  stop after the last sound of the current state. With `UpdateOnChange`, they stay silent in a state they have no
-  sound for, and play again when the switch leaves it: they keep their channel meanwhile, so stop the ones you no
-  longer need.
+- Switch containers choose what to play from the state of a switch, and can change to the new state while playing:
+  each sound then fades in or out with the duration and the fader of its entry. They stop after the last sound of the
+  current state. With `UpdateOnChange`, they stay silent in a state they have no sound for, and play again when the
+  switch leaves it: they keep their channel meanwhile, so stop the ones you no longer need.
 - Events run several actions, in parallel or one after the other: play, pause, resume, stop, seek, mute and unmute
   buses. Events that run one action after the other can also wait. The first value of `parameters` is the position of
   a seek or the time of a wait, in milliseconds.

@@ -446,6 +446,7 @@ namespace SparkyStudios::Audio::Amplitude
         settings.maxBlockFrames = _voiceBlockFrames;
         settings.resamplerName = _resamplerName;
         settings.curve = options.faderName.empty() ? nullptr : Fader::Construct(options.faderName);
+        settings.fadeInCurve = options.fadeInFaderName.empty() ? nullptr : Fader::Construct(options.fadeInFaderName);
         settings.speed = AM_MAX(options.pitch * options.speed, 0.001f);
         settings.layer = layer;
         settings.id = id;
@@ -933,7 +934,8 @@ namespace SparkyStudios::Audio::Amplitude
         AmTime duration,
         AmUInt64 position,
         AmUInt64 frame,
-        StreamSource* stream)
+        StreamSource* stream,
+        FaderInstance* curve)
     {
         // A stop that reaches a streamed layer ends its seeks: the unposted pending stream is freed, the queued seek
         // dropped, and nothing more is planned or posted. A swap already posted is left to the voice and its events.
@@ -968,7 +970,20 @@ namespace SparkyStudios::Audio::Amplitude
         }
 
         std::lock_guard<std::mutex> lock(_voiceOutboxMutex);
-        _voiceOutbox.push_back(VoiceCommand{ layer, id, kind, frame, duration, position, stream });
+        _voiceOutbox.push_back(VoiceCommand{ layer, id, kind, frame, duration, position, stream, curve });
+    }
+
+    void AmplimixImpl::FadeOutVoice(AmUInt32 id, AmUInt32 layer, AmTime duration, const AmString& faderName)
+    {
+        auto* lay = GetLayer(layer);
+        if (lay->id != id || lay->slot.load(std::memory_order_acquire) != eLayerSlot::Live || lay->releaseRequested)
+            return;
+
+        // Never replaced: the audio thread may already be reading it.
+        if (lay->fadeOutCurve == nullptr)
+            lay->fadeOutCurve = Fader::Construct(faderName);
+
+        PostVoiceCommand(id, layer, eVoiceCommandKind::Stop, duration, 0, kVoiceAsap, nullptr, lay->fadeOutCurve.get());
     }
 
     void AmplimixImpl::PushActivation(AmplimixLayerImpl* layer)
@@ -2074,6 +2089,8 @@ namespace SparkyStudios::Audio::Amplitude
             ampooldelete(eMemoryPoolKind_Amplimix, Voice, voice);
             voice = nullptr;
         }
+
+        fadeOutCurve = nullptr;
 
         // The audio thread no longer reads the layer: every stream it still holds is retired, exactly once. The streaming
         // thread outlives the layers (it is stopped before the mixer deinitializes, and frees at once when stopped).

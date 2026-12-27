@@ -74,9 +74,29 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
     constexpr const char* kLayeredSwitchContainerName = "fidelity.switch_container_layered";
     /// Same container, with kCollectionEntryName for its first state.
     constexpr const char* kCollectionSwitchContainerName = "fidelity.switch_container_collection";
+    /// Same container, with the looped tone and a 997 Hz loop, both for its first state, and each with its own fades. The
+    /// loop is also registered to the third state, with other fades.
+    constexpr const char* kEntryFadesSwitchContainerName = "fidelity.switch_container_entry_fades";
+    /// Same container, where entries share their object. The loop has an entry for the first state, and another one for the
+    /// second and third states, which continues between them. The looped tone has two entries for the third state.
+    constexpr const char* kSharedSoundSwitchContainerName = "fidelity.switch_container_shared_sound";
     constexpr const char* kSwitchName = "fidelity.switch";
     constexpr const char* kFirstSwitchStateName = "first";
     constexpr const char* kSecondSwitchStateName = "second";
+    constexpr const char* kThirdSwitchStateName = "third";
+
+    /// A fade of a switch container entry.
+    struct EntryFade
+    {
+        double milliseconds = 100.0;
+        const char* fader = "Linear";
+    };
+
+    /// Fades of the entries of kEntryFadesSwitchContainerName in its first state. The fader of the container is Linear.
+    constexpr EntryFade kToneFadeIn{ 100.0, "EaseIn" };
+    constexpr EntryFade kToneFadeOut{ 200.0, "EaseOut" };
+    constexpr EntryFade kLoopFadeIn{ 200.0, "EaseOut" };
+    constexpr EntryFade kLoopFadeOut{ 100.0, "EaseIn" };
 
     /// Engine names of short 2D tones in every multichannel layout.
     constexpr const char* kQuadToneName = "fidelity.tone_quad";

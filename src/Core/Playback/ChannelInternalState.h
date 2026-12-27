@@ -773,8 +773,8 @@ namespace SparkyStudios::Audio::Amplitude
         fplutil::intrusive_list_node room_node;
 
     private:
-        bool PlaySwitchContainerStateUpdate(
-            const std::vector<SwitchContainerItem>& previous, const std::vector<SwitchContainerItem>& next, AmTime fadeIn = 0.0);
+        // Starts the sounds of a state together. Each one takes the fade-in of its entry when the switch entered that state.
+        bool PlaySwitchContainerState(const std::vector<SwitchContainerItem>& items, bool entersState = false);
 
         // Starts a channel that was paused before it ever started. It plays from its beginning.
         void ResumeExpectedStart(AmTime fadeIn, AmUInt64 clock);

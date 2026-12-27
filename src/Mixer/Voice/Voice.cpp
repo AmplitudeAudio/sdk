@@ -334,7 +334,7 @@ namespace SparkyStudios::Audio::Amplitude
                 }
 
                 const AmTime duration = release && command.duration <= 0.0 ? kStealFade : command.duration;
-                BeginFade(0.0f, duration, frame, release ? eVoiceFadeTarget::Released : eVoiceFadeTarget::Stopped);
+                BeginFade(0.0f, duration, frame, release ? eVoiceFadeTarget::Released : eVoiceFadeTarget::Stopped, command.curve);
                 _state = eVoiceState::FadingOut;
                 break;
             }
@@ -489,12 +489,12 @@ namespace SparkyStudios::Audio::Amplitude
         Post(eVoiceEventKind::Started, frame);
 
         if (_settings.fadeIn > 0.0)
-            BeginFade(1.0f, _settings.fadeIn, frame, eVoiceFadeTarget::None);
+            BeginFade(1.0f, _settings.fadeIn, frame, eVoiceFadeTarget::None, _settings.fadeInCurve.get());
     }
 
-    void Voice::BeginFade(AmReal32 target, AmTime duration, AmUInt64 frame, eVoiceFadeTarget fadeTarget)
+    void Voice::BeginFade(AmReal32 target, AmTime duration, AmUInt64 frame, eVoiceFadeTarget fadeTarget, FaderInstance* curve)
     {
-        const AmUInt64 length = _envelope.FadeTo(target, duration);
+        const AmUInt64 length = _envelope.FadeTo(target, duration, curve);
         _fading = true;
         _fadeEnd = frame + length;
         _fadeTarget = fadeTarget;

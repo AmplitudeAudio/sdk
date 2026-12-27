@@ -918,14 +918,17 @@ namespace SparkyStudios::Audio::Amplitude
                 const std::vector<SwitchContainerItem>& previousItems = _switchContainer->GetSoundObjects(_playingSwitchContainerStateId);
                 std::vector<SwitchContainerItem> nextItems = _switchContainer->GetSoundObjects(switchStateId);
 
-                // Build a map for faster layer lookup, before the outgoing items' layers are faded out.
-                std::unordered_map<AmObjectID, AmUInt32> soundToLayer;
+                // Build a map for faster layer lookup, before the outgoing items' layers are faded out. Several items can play the
+                // same sound object: each of them takes its own layer out of the map.
+                std::unordered_multimap<AmObjectID, AmUInt32> soundToLayer;
                 for (const auto& [layerId, layerData] : _realChannel._layers)
                     if (!layerData.stopping)
-                        soundToLayer[layerData.soundInstance->GetSettings().m_id] = layerId;
+                        soundToLayer.emplace(layerData.soundInstance->GetSettings().m_id, layerId);
 
                 for (const auto& item : previousItems)
                 {
+                    const auto layer = soundToLayer.extract(item.m_id);
+
                     if (item.m_continueBetweenStates)
                     {
                         auto it = std::find_if(
@@ -943,17 +946,12 @@ namespace SparkyStudios::Audio::Amplitude
                     }
 
                     // Old layers finish on their own and are forgotten on their Finished event.
-                    if (const auto layerIt = soundToLayer.find(item.m_id); layerIt != soundToLayer.end())
-                        _realChannel.FadeOutLayer(layerIt->second, _switchContainer->GetFaderOut(item.m_id)->GetDuration());
+                    if (!layer.empty())
+                        _realChannel.FadeOutLayer(layer.mapped(), item.m_fadeOutDuration, item.m_fadeOutAlgorithm);
                 }
 
-                // The new voices start together with the largest fade-in duration among them.
-                AmTime fadeIn = 0.0;
-                for (const auto& item : nextItems)
-                    fadeIn = AM_MAX(fadeIn, _switchContainer->GetFaderIn(item.m_id)->GetDuration());
-
                 _previousSwitchContainerStateId = _playingSwitchContainerStateId;
-                PlaySwitchContainerStateUpdate(previousItems, nextItems, fadeIn);
+                PlaySwitchContainerState(nextItems, true);
                 _playingSwitchContainerStateId = switchStateId;
 
                 _channelState = eChannelPlaybackState_Playing;
@@ -1320,22 +1318,13 @@ namespace SparkyStudios::Audio::Amplitude
         }
     }
 
-    bool ChannelInternalState::PlaySwitchContainerStateUpdate(
-        const std::vector<SwitchContainerItem>& previous, const std::vector<SwitchContainerItem>& next, AmTime fadeIn)
+    bool ChannelInternalState::PlaySwitchContainerState(const std::vector<SwitchContainerItem>& items, bool entersState)
     {
         const SwitchContainerDefinition* definition = _switchContainer->GetDefinition();
 
         std::vector<SoundInstance*> instances;
-        for (const auto& item : next)
+        for (const auto& item : items)
         {
-            bool shouldSkip = false;
-            for (const auto& prev : previous)
-                if (prev.m_id == item.m_id)
-                    shouldSkip = item.m_continueBetweenStates;
-
-            if (shouldSkip)
-                continue;
-
             SoundImpl* sound;
             std::span<const AmTagID> collectionTags;
 
@@ -1389,8 +1378,16 @@ namespace SparkyStudios::Audio::Amplitude
         if (instances.empty())
             return false;
 
-        RealChannelPlayOptions options = TakeStartOptions();
-        options.fadeIn = AM_MAX(options.fadeIn, fadeIn);
+        std::vector<RealChannelPlayOptions> options(instances.size(), TakeStartOptions());
+        for (std::size_t i = 0; entersState && i < items.size(); ++i)
+        {
+            // A longer fade asked by the game for the whole channel wins.
+            if (items[i].m_fadeInDuration <= options[i].fadeIn)
+                continue;
+
+            options[i].fadeIn = items[i].m_fadeInDuration;
+            options[i].fadeInFader = items[i].m_fadeInAlgorithm;
+        }
 
         // On failure the layers that already started own (and delete) their instances: destroy only the others.
         std::vector<SoundInstance*> owned;
@@ -1419,7 +1416,7 @@ namespace SparkyStudios::Audio::Amplitude
             _playingSwitchContainerStateId = stateId != kAmInvalidObjectId ? stateId : definition->default_switch_state();
             const std::vector<SwitchContainerItem>& items = _switchContainer->GetSoundObjects(_playingSwitchContainerStateId);
 
-            return WaitsForSwitch() || PlaySwitchContainerStateUpdate({}, items);
+            return WaitsForSwitch() || PlaySwitchContainerState(items);
         }
 
         _awaitsRealChannel = true;

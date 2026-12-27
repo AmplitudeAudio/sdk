@@ -39,7 +39,7 @@ namespace SparkyStudios::Audio::Amplitude
     class AmplimixImpl;
 
     /**
-     * @brief Options taken by @c RealChannel::Play, shared across the layers started together.
+     * @brief Options taken by @c RealChannel::Play for a layer.
      *
      * @c startPosition and @c startPositionClock let a fresh voice resume at a virtual cursor's live position;
      * @c startFrame is the audio-clock frame of the voice's first audible sample.
@@ -47,6 +47,7 @@ namespace SparkyStudios::Audio::Amplitude
     struct RealChannelPlayOptions
     {
         AmTime fadeIn = 0.0; ///< Milliseconds; forwarded to VoiceStartOptions::fadeIn.
+        AmString fadeInFader; ///< Fader of fadeIn. Empty uses the fader of the channel.
         AmUInt64 startPosition = 0; ///< First source frame heard; forwarded to VoiceStartOptions::startPosition.
         AmUInt64 startPositionClock = kVoiceAsap; ///< Audio-clock frame startPosition was heard at, if any.
         AmUInt64 startFrame = kVoiceAsap;
@@ -89,13 +90,13 @@ namespace SparkyStudios::Audio::Amplitude
          * @p owned so the caller destroys only the others.
          *
          * @param[in] instances The sound instances to play, one layer each.
-         * @param[in] options The play options.
+         * @param[in] options The play options of each instance.
          * @param[out] owned When not null, receives the instances the mixer took ownership of on failure.
          *
          * @return @c true when every instance started.
          */
         bool Play(
-            const std::vector<SoundInstance*>& instances, const RealChannelPlayOptions& options = {},
+            const std::vector<SoundInstance*>& instances, const std::vector<RealChannelPlayOptions>& options,
             std::vector<SoundInstance*>* owned = nullptr);
 
         /**
@@ -153,8 +154,9 @@ namespace SparkyStudios::Audio::Amplitude
          *
          * @param layer The layer index to fade out.
          * @param duration The fade duration, in milliseconds.
+         * @param fader The name of the fader that shapes the fade.
          */
-        void FadeOutLayer(AmUInt32 layer, AmTime duration);
+        void FadeOutLayer(AmUInt32 layer, AmTime duration, const AmString& fader);
 
         /**
          * @brief Resumes every layer with an audio-rate fade-in.

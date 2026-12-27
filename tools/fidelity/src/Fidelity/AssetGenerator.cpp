@@ -41,6 +41,9 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
         constexpr std::uint64_t kCollectionEntryId = 9208;
         constexpr std::uint64_t kLayeredSwitchContainerId = 9209;
         constexpr std::uint64_t kCollectionSwitchContainerId = 9210;
+        constexpr std::uint64_t kThirdSwitchStateId = 9211;
+        constexpr std::uint64_t kEntryFadesSwitchContainerId = 9212;
+        constexpr std::uint64_t kSharedSoundSwitchContainerId = 9213;
 
         bool WriteIfChanged(const std::filesystem::path& path, std::string_view content)
         {
@@ -242,30 +245,46 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
             std::ostringstream json;
             json << "{\"id\":" << kSwitchId << ",\"name\":\"" << kSwitchName << "\",\"states\":[{\"id\":" << kFirstSwitchStateId
                  << ",\"name\":\"" << kFirstSwitchStateName << "\"},{\"id\":" << kSecondSwitchStateId << ",\"name\":\""
-                 << kSecondSwitchStateName << "\"}]}\n";
+                 << kSecondSwitchStateName << "\"},{\"id\":" << kThirdSwitchStateId << ",\"name\":\"" << kThirdSwitchStateName << "\"}]}\n";
             return json.str();
         }
 
-        std::string SwitchContainerJson(
-            std::uint64_t id, const char* name, std::uint64_t firstSound, std::uint64_t secondSound,
-            std::uint64_t secondSoundState = kSecondSwitchStateId)
+        struct SwitchEntry
         {
-            const auto entry = [](std::uint64_t sound, std::uint64_t state)
+            std::uint64_t sound = 0;
+            std::vector<std::uint64_t> states{ kFirstSwitchStateId };
+            EntryFade fadeIn;
+            EntryFade fadeOut;
+            bool continues = false;
+        };
+
+        std::string SwitchContainerJson(std::uint64_t id, const char* name, const std::vector<SwitchEntry>& switchEntries)
+        {
+            const auto fade = [](const EntryFade& settings)
             {
-                return "{\"object\":" + std::to_string(sound) +
-                    ",\"continue_between_states\":false,\"fade_in\":{\"duration\":100,\"fader\":\"Linear\"},"
-                    "\"fade_out\":{\"duration\":100,\"fader\":\"Linear\"},\"gain\":{\"kind\":\"Static\",\"value\":1},"
-                    "\"pitch\":{\"kind\":\"Static\",\"value\":1},\"switch_states\":[" +
-                    std::to_string(state) + "]}";
+                return "{\"duration\":" + JsonNumber(settings.milliseconds) + ",\"fader\":\"" + settings.fader + "\"}";
             };
+
+            std::string entries;
+            for (const SwitchEntry& entry : switchEntries)
+            {
+                std::string states;
+                for (const std::uint64_t state : entry.states)
+                    states += (states.empty() ? "" : ",") + std::to_string(state);
+
+                entries += (entries.empty() ? "" : ",") + ("{\"object\":" + std::to_string(entry.sound)) +
+                    ",\"continue_between_states\":" + (entry.continues ? "true" : "false") + ",\"fade_in\":" + fade(entry.fadeIn) +
+                    ",\"fade_out\":" + fade(entry.fadeOut) +
+                    ",\"gain\":{\"kind\":\"Static\",\"value\":1},\"pitch\":{\"kind\":\"Static\",\"value\":1},\"switch_states\":[" + states +
+                    "]}";
+            }
 
             std::ostringstream json;
             json << "{\"id\":" << id << ",\"name\":\"" << name << "\",\"effect\":0,"
                  << "\"gain\":{\"kind\":\"Static\",\"value\":1},\"pitch\":{\"kind\":\"Static\",\"value\":1},"
                  << "\"bus\":1,\"priority\":{\"kind\":\"Static\",\"value\":1},\"spatialization\":0,\"attenuation\":0,\"scope\":0,"
                  << "\"fader\":\"Linear\",\"update_behavior\":\"UpdateOnChange\",\"switch_group\":" << kSwitchId
-                 << ",\"default_switch_state\":" << kFirstSwitchStateId << ",\"entries\":[" << entry(firstSound, kFirstSwitchStateId) << ","
-                 << entry(secondSound, secondSoundState) << "]}\n";
+                 << ",\"default_switch_state\":" << kFirstSwitchStateId << ",\"entries\":[" << entries << "]}\n";
             return json.str();
         }
     } // namespace
@@ -360,7 +379,8 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
         // The engine reads every list of a soundbank without a null check, so the empty ones are written explicitly.
         bank << "{\"id\":" << kSoundBankId << ",\"name\":\"fidelity\","
              << "\"switch_containers\":[\"fidelity.amswitchcontainer\",\"fidelity_one_shot.amswitchcontainer\","
-             << "\"fidelity_layered.amswitchcontainer\",\"fidelity_collection.amswitchcontainer\"],"
+             << "\"fidelity_layered.amswitchcontainer\",\"fidelity_collection.amswitchcontainer\","
+             << "\"fidelity_entry_fades.amswitchcontainer\",\"fidelity_shared_sound.amswitchcontainer\"],"
              << "\"collections\":[\"fidelity_play_all.amcollection\",\"fidelity_play_all_broken.amcollection\","
              << "\"fidelity_collection_entry.amcollection\"],"
              << "\"events\":[],\"attenuators\":[],\"switches\":[\"fidelity.amswitch\"],"
@@ -420,19 +440,36 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
         ok = WriteIfChanged(switches / "fidelity.json", SwitchJson()) && ok;
 
         const std::uint64_t otherLoopId = kFirstSoundId + 2 * catalog.size();
-        const std::string container = SwitchContainerJson(kSwitchContainerId, kSwitchContainerName, loopSoundId, otherLoopId);
-        const std::string oneShotContainer =
-            SwitchContainerJson(kOneShotSwitchContainerId, kOneShotSwitchContainerName, firstToneId, loopSoundId);
+        const std::string container =
+            SwitchContainerJson(kSwitchContainerId, kSwitchContainerName, { { loopSoundId }, { otherLoopId, { kSecondSwitchStateId } } });
+        const std::string oneShotContainer = SwitchContainerJson(
+            kOneShotSwitchContainerId, kOneShotSwitchContainerName, { { firstToneId }, { loopSoundId, { kSecondSwitchStateId } } });
         ok = WriteIfChanged(containers / "fidelity.json", container) && ok;
         ok = WriteIfChanged(containers / "fidelity_one_shot.json", oneShotContainer) && ok;
 
-        const std::string layeredContainer = SwitchContainerJson(
-            kLayeredSwitchContainerId, kLayeredSwitchContainerName, firstToneId, firstToneId + 6, kFirstSwitchStateId);
+        const std::string layeredContainer =
+            SwitchContainerJson(kLayeredSwitchContainerId, kLayeredSwitchContainerName, { { firstToneId }, { firstToneId + 6 } });
         ok = WriteIfChanged(containers / "fidelity_layered.json", layeredContainer) && ok;
 
-        const std::string collectionContainer =
-            SwitchContainerJson(kCollectionSwitchContainerId, kCollectionSwitchContainerName, kCollectionEntryId, loopSoundId);
+        const std::string collectionContainer = SwitchContainerJson(
+            kCollectionSwitchContainerId, kCollectionSwitchContainerName,
+            { { kCollectionEntryId }, { loopSoundId, { kSecondSwitchStateId } } });
         ok = WriteIfChanged(containers / "fidelity_collection.json", collectionContainer) && ok;
+
+        const std::string entryFadesContainer = SwitchContainerJson(
+            kEntryFadesSwitchContainerId, kEntryFadesSwitchContainerName,
+            { { firstToneId + 6, { kFirstSwitchStateId }, kToneFadeIn, kToneFadeOut },
+              { loopSoundId, { kFirstSwitchStateId }, kLoopFadeIn, kLoopFadeOut },
+              { loopSoundId, { kThirdSwitchStateId }, { 20.0, "Linear" }, { 20.0, "Linear" } } });
+        ok = WriteIfChanged(containers / "fidelity_entry_fades.json", entryFadesContainer) && ok;
+
+        const std::string sharedSoundContainer = SwitchContainerJson(
+            kSharedSoundSwitchContainerId, kSharedSoundSwitchContainerName,
+            { { loopSoundId, { kFirstSwitchStateId } },
+              { loopSoundId, { kSecondSwitchStateId, kThirdSwitchStateId }, {}, {}, true },
+              { firstToneId + 6, { kThirdSwitchStateId } },
+              { firstToneId + 6, { kThirdSwitchStateId } } });
+        ok = WriteIfChanged(containers / "fidelity_shared_sound.json", sharedSoundContainer) && ok;
 
         bank << ",\"fidelity/glide.amsound\",\"fidelity/positional_sine.amsound\",\"fidelity/spread_sweep.amsound\","
              << "\"fidelity/hrtf_noise.amsound\"]}\n";

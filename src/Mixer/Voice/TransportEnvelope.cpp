@@ -30,6 +30,7 @@ namespace SparkyStudios::Audio::Amplitude
     void TransportEnvelope::Initialize(std::shared_ptr<FaderInstance> curve, AmUInt32 outputRate)
     {
         _curve = std::move(curve);
+        _fadeCurve = _curve.get();
         _rate = AM_MAX(outputRate, 1U);
         SetGain(1.0f);
     }
@@ -45,8 +46,9 @@ namespace SparkyStudios::Audio::Amplitude
         return AM_MAX(MillisecondsToFrames(AM_MAX(duration, kDeclickFade), _rate), 1ULL);
     }
 
-    AmUInt64 TransportEnvelope::FadeTo(AmReal32 target, AmTime duration)
+    AmUInt64 TransportEnvelope::FadeTo(AmReal32 target, AmTime duration, FaderInstance* curve)
     {
+        _fadeCurve = curve != nullptr ? curve : _curve.get();
         _declick = duration < kDeclickFade;
         _length = GetFadeLength(duration);
         _position = 0;
@@ -57,8 +59,8 @@ namespace SparkyStudios::Audio::Amplitude
         // The corners are rounded over at most a quarter of the fade each, so the middle half keeps its shape.
         _cornerFrames = AM_MIN(static_cast<AmReal64>(MillisecondsToFrames(kFadeCorner, _rate)), static_cast<AmReal64>(_length) / 4.0);
 
-        if (!_declick && _curve != nullptr)
-            _curve->Set(_from, _target);
+        if (!_declick && _fadeCurve != nullptr)
+            _fadeCurve->Set(_from, _target);
 
         return _length;
     }
@@ -143,8 +145,8 @@ namespace SparkyStudios::Audio::Amplitude
 
         const AmReal64 warped = Round(position) / static_cast<AmReal64>(_length);
 
-        if (_curve != nullptr)
-            return _curve->GetFromPercentage(warped);
+        if (_fadeCurve != nullptr)
+            return _fadeCurve->GetFromPercentage(warped);
 
         return from + (target - from) * warped;
     }

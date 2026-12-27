@@ -26,6 +26,7 @@
 
 namespace SparkyStudios::Audio::Amplitude
 {
+    class FaderInstance;
     class StreamSource;
 
     /// Target frame meaning "the first frame of the next block the voice renders".
@@ -126,6 +127,7 @@ namespace SparkyStudios::Audio::Amplitude
         AmTime duration = 0.0;                         ///< Fade duration in milliseconds.
         AmUInt64 position = 0;                         ///< Source frame, for seeks.
         StreamSource* stream = nullptr;                ///< For seeks: the pending stream to bind. Null for in-memory voices.
+        FaderInstance* curve = nullptr;                ///< Fade curve, kept alive by the layer. Null uses the voice's own.
     };
 
     struct VoiceEvent

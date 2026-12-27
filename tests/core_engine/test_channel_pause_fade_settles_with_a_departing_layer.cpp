@@ -58,12 +58,12 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
             // Add a second layer directly, the shape a switch-container crossfade produces on one channel.
             auto* sound = static_cast<SoundImpl*>(amEngine->GetSoundHandle("test_sound_01"));
-            AM_EXPECT(realChannel.Play(std::vector<SoundInstance*>{ sound->CreateInstance() }));
+            AM_EXPECT(realChannel.Play({ sound->CreateInstance() }, { RealChannelPlayOptions{} }));
             AM_EXPECT_EQ(2ULL, realChannel.GetMixerLayerIds().size());
 
             // Layer 0 (the original layer) departs like an outgoing switch-container item: fading out to a stop.
             // Its fade is deliberately long so it is still alive (not yet forgotten) when layer 1 below pauses.
-            realChannel.FadeOutLayer(0, 200.0);
+            realChannel.FadeOutLayer(0, 200.0, "Linear");
 
             // Pause the whole channel with a much shorter fade; only layer 1 will actually pause, while layer 0
             // is still winding down toward its own stop.
