@@ -103,4 +103,21 @@ namespace SparkyStudios::Audio::Amplitude
     {
         return GetAttenuationDefinition(m_source.c_str());
     }
+
+    AmReal32 GetSpatializedAttenuationGain(
+        const Attenuation& attenuation,
+        const eSpatialization spatialization,
+        const AmVector3& location,
+        const Orientation& orientation,
+        const bool hasEntity,
+        const Listener& listener)
+    {
+        if (spatialization == eSpatialization_None)
+            return 1.0f;
+
+        if (spatialization == eSpatialization_PositionOrientation || (spatialization == eSpatialization_HRTF && hasEntity))
+            return attenuation.GetGain(location, orientation, listener);
+
+        return attenuation.GetGain(location, listener);
+    }
 } // namespace SparkyStudios::Audio::Amplitude

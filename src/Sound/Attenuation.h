@@ -43,7 +43,9 @@ namespace SparkyStudios::Audio::Amplitude
         AmReal32 GetAttenuationFactor(const Attenuation* attenuation, const AmVector3& soundLocation, const Listener& listener) override;
         AmReal32 GetAttenuationFactor(const Attenuation* attenuation, const Entity& entity, const Listener& listener) override;
         AmReal32 GetAttenuationFactor(
-            const Attenuation* attenuation, const AmVector3& soundLocation, const Orientation& soundOrientation,
+            const Attenuation* attenuation,
+            const AmVector3& soundLocation,
+            const Orientation& soundOrientation,
             const Listener& listener) override;
 
     protected:
@@ -167,6 +169,24 @@ namespace SparkyStudios::Audio::Amplitude
         bool _airAbsorptionEnabled;
         std::array<AmReal32, kAmAirAbsorptionBandCount> _airAbsorptionCoefficients;
     };
+
+    /**
+     * @brief The attenuation gain of a sound, as the mixer applies it and as its audibility is estimated.
+     *
+     * @param attenuation The attenuation of the sound.
+     * @param spatialization The spatialization of the sound. Without any, the gain is 1.
+     * @param location The location of the sound.
+     * @param orientation The orientation of the sound.
+     * @param hasEntity Whether the sound is played on an entity, which gives it that orientation.
+     * @param listener The listener hearing the sound.
+     */
+    [[nodiscard]] AmReal32 GetSpatializedAttenuationGain(
+        const Attenuation& attenuation,
+        eSpatialization spatialization,
+        const AmVector3& location,
+        const Orientation& orientation,
+        bool hasEntity,
+        const Listener& listener);
 } // namespace SparkyStudios::Audio::Amplitude
 
 #endif // _AM_IMPLEMENTATION_SOUND_ATTENUATION_H

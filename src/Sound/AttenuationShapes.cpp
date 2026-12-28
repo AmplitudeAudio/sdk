@@ -69,21 +69,38 @@ namespace SparkyStudios::Audio::Amplitude
         return shape;
     }
 
+    namespace
+    {
+        /// The listener seen from a sound that has no facing direction.
+        AmVector3 ToSoundFrame(const AmVector3& soundLocation, const Listener& listener)
+        {
+            return Sub(listener.GetLocation(), soundLocation);
+        }
+
+        /// The listener seen from a turned sound: x to its right, y forward, z up.
+        AmVector3 ToSoundFrame(const AmVector3& soundLocation, const Orientation& soundOrientation, const Listener& listener)
+        {
+            const AmVector3 offset = ToSoundFrame(soundLocation, listener);
+            const AmMatrix3 rotation = soundOrientation.GetRotationMatrix();
+
+            return { Dot(offset, Transform(rotation, kVector3UnitX)), Dot(offset, Transform(rotation, kVector3UnitY)),
+                     Dot(offset, Transform(rotation, kVector3UnitZ)) };
+        }
+
+        /// The distance to the segment joining the centres of the caps of a capsule at the origin.
+        AmReal32 DistanceToAxisSegment(const CapsuleShape& capsule, const AmVector3& position)
+        {
+            const AmReal32 half = AM_MAX(capsule.GetHalfHeight() - capsule.GetRadius(), 0.0f);
+            return Length(Sub(position, { 0.0f, 0.0f, AM_CLAMP(position.z, -half, half) }));
+        }
+    } // namespace
+
     AmReal32 ConeAttenuationZone::GetAttenuationFactor(
         const Attenuation* attenuation, const AmVector3& soundLocation, const Listener& listener)
     {
-        m_innerShape->SetLocation(soundLocation);
-        m_innerShape->SetOrientation(Orientation::Zero());
-
-        m_outerShape->SetLocation(soundLocation);
-        m_outerShape->SetOrientation(Orientation::Zero());
-
-        if (const AmVector3& soundToListener = Sub(listener.GetLocation(), soundLocation);
-            Length(soundToListener) >= attenuation->GetMaxDistance())
-            return 0.0f;
-
-        // Cone attenuation works only with PositionOrientation spatial sounds
-        return 1.0f;
+        // Without an orientation there is no direction to aim the cone at: only the distance counts.
+        const AmReal32 distance = Length(ToSoundFrame(soundLocation, listener));
+        return distance < attenuation->GetMaxDistance() ? attenuation->GetGainCurve().Get(distance) : 0.0f;
     }
 
     AmReal32 ConeAttenuationZone::GetAttenuationFactor(const Attenuation* attenuation, const Entity& entity, const Listener& listener)
@@ -94,42 +111,30 @@ namespace SparkyStudios::Audio::Amplitude
     AmReal32 ConeAttenuationZone::GetAttenuationFactor(
         const Attenuation* attenuation, const AmVector3& soundLocation, const Orientation& soundOrientation, const Listener& listener)
     {
-        m_innerShape->SetLocation(soundLocation);
-        m_innerShape->SetOrientation(soundOrientation);
-
-        m_outerShape->SetLocation(soundLocation);
-        m_outerShape->SetOrientation(soundOrientation);
-
-        const AmVector3& soundToListener = Sub(listener.GetLocation(), soundLocation);
-        const AmReal32 distance = Length(soundToListener);
+        const AmVector3 position = ToSoundFrame(soundLocation, soundOrientation, listener);
+        const AmReal32 distance = Length(position);
         if (distance >= attenuation->GetMaxDistance())
             return 0.0f;
 
         const AmReal32 gain = attenuation->GetGainCurve().Get(distance);
 
-        if (!m_outerShape->Contains(listener.GetLocation()))
+        if (!m_outerShape->Contains(position))
             return gain * m_maxAttenuationFactor;
 
-        return gain * Lerp(Zone::GetFactor(listener), m_maxAttenuationFactor, 1.0f);
+        return gain * Lerp(GetFactor(position), m_maxAttenuationFactor, 1.0f);
     }
 
     AmReal32 SphereAttenuationZone::GetAttenuationFactor(
         const Attenuation* attenuation, const AmVector3& soundLocation, const Listener& listener)
     {
-        m_innerShape->SetLocation(soundLocation);
-        m_innerShape->SetOrientation(Orientation::Zero());
-
-        m_outerShape->SetLocation(soundLocation);
-        m_outerShape->SetOrientation(Orientation::Zero());
-
-        const AmVector3& soundToListener = Sub(listener.GetLocation(), soundLocation);
-        const AmReal32 distance = Length(soundToListener);
+        const AmVector3 position = ToSoundFrame(soundLocation, listener);
+        const AmReal32 distance = Length(position);
         if (distance >= attenuation->GetMaxDistance())
             return 0.0f;
 
         const AmReal32 gain = attenuation->GetGainCurve().Get(distance);
 
-        return gain * Lerp(Zone::GetFactor(listener), m_maxAttenuationFactor, 1.0f);
+        return gain * Lerp(GetFactor(position), m_maxAttenuationFactor, 1.0f);
     }
 
     AmReal32 SphereAttenuationZone::GetAttenuationFactor(const Attenuation* attenuation, const Entity& entity, const Listener& listener)
@@ -147,20 +152,7 @@ namespace SparkyStudios::Audio::Amplitude
     AmReal32 BoxAttenuationZone::GetAttenuationFactor(
         const Attenuation* attenuation, const AmVector3& soundLocation, const Listener& listener)
     {
-        m_innerShape->SetLocation(soundLocation);
-        m_innerShape->SetOrientation(Orientation::Zero());
-
-        m_outerShape->SetLocation(soundLocation);
-        m_outerShape->SetOrientation(Orientation::Zero());
-
-        const AmVector3& soundToListener = Sub(listener.GetLocation(), soundLocation);
-        const AmReal32 distance = Length(soundToListener);
-        if (distance >= attenuation->GetMaxDistance())
-            return 0.0f;
-
-        const AmReal32 gain = attenuation->GetGainCurve().Get(distance);
-
-        return gain * Lerp(Zone::GetFactor(listener), m_maxAttenuationFactor, 1.0f);
+        return GetAttenuationFactor(attenuation, soundLocation, Orientation::Zero(), listener);
     }
 
     AmReal32 BoxAttenuationZone::GetAttenuationFactor(const Attenuation* attenuation, const Entity& entity, const Listener& listener)
@@ -171,145 +163,20 @@ namespace SparkyStudios::Audio::Amplitude
     AmReal32 BoxAttenuationZone::GetAttenuationFactor(
         const Attenuation* attenuation, const AmVector3& soundLocation, const Orientation& soundOrientation, const Listener& listener)
     {
-        m_innerShape->SetLocation(soundLocation);
-        m_innerShape->SetOrientation(soundOrientation);
-
-        m_outerShape->SetLocation(soundLocation);
-        m_outerShape->SetOrientation(soundOrientation);
-
-        const AmVector3& soundToListener = Sub(listener.GetLocation(), soundLocation);
-        const AmReal32 distance = Length(soundToListener);
+        const AmVector3 position = ToSoundFrame(soundLocation, soundOrientation, listener);
+        const AmReal32 distance = Length(position);
         if (distance >= attenuation->GetMaxDistance())
             return 0.0f;
 
         const AmReal32 gain = attenuation->GetGainCurve().Get(distance);
 
-        return gain * Lerp(Zone::GetFactor(listener), m_maxAttenuationFactor, 1.0f);
+        return gain * Lerp(GetFactor(position), m_maxAttenuationFactor, 1.0f);
     }
-
-    // AmReal32 BoxAttenuationZone::GetFactor(const AmVector3& soundLocation, const Listener& listener, AmMatrix4 lookAt)
-    // {
-    //     const auto* inner = static_cast<BoxShape*>(m_innerShape);
-    //     const auto* outer = static_cast<BoxShape*>(m_outerShape);
-    //     const eGameEngineUpAxis upAxis = amEngine->GetState()->up_axis;
-
-    //     lookAt = AM_Mul(AM_Translate(soundLocation), lookAt);
-
-    //     const AmVector3& x = listener.GetLocation();
-
-    //     AmVector3 iP1, iP2, iP3, iP4, oP1, oP2, oP3, oP4;
-
-    //     switch (upAxis)
-    //     {
-    //     default:
-    //     case eGameEngineUpAxis_Y:
-    //         iP1 = AM_Mul(lookAt, AM_V4(-inner->GetHalfWidth(), -inner->GetHalfHeight(), -inner->GetHalfDepth(), 1.0f)).XYZ;
-    //         iP2 = AM_Mul(lookAt, AM_V4(-inner->GetHalfWidth(), -inner->GetHalfHeight(), inner->GetHalfDepth(), 1.0f)).XYZ;
-    //         iP3 = AM_Mul(lookAt, AM_V4(inner->GetHalfWidth(), -inner->GetHalfHeight(), -inner->GetHalfDepth(), 1.0f)).XYZ;
-    //         iP4 = AM_Mul(lookAt, AM_V4(-inner->GetHalfWidth(), inner->GetHalfHeight(), -inner->GetHalfDepth(), 1.0f)).XYZ;
-
-    //         oP1 = AM_Mul(lookAt, AM_V4(-outer->GetHalfWidth(), -outer->GetHalfHeight(), -outer->GetHalfDepth(), 1.0f)).XYZ;
-    //         oP2 = AM_Mul(lookAt, AM_V4(-outer->GetHalfWidth(), -outer->GetHalfHeight(), outer->GetHalfDepth(), 1.0f)).XYZ;
-    //         oP3 = AM_Mul(lookAt, AM_V4(outer->GetHalfWidth(), -outer->GetHalfHeight(), -outer->GetHalfDepth(), 1.0f)).XYZ;
-    //         oP4 = AM_Mul(lookAt, AM_V4(-outer->GetHalfWidth(), outer->GetHalfHeight(), -outer->GetHalfDepth(), 1.0f)).XYZ;
-    //         break;
-
-    //     case eGameEngineUpAxis_Z:
-    //         iP1 = AM_Mul(lookAt, AM_V4(-inner->GetHalfWidth(), -inner->GetHalfDepth(), -inner->GetHalfHeight(), 1.0f)).XYZ;
-    //         iP2 = AM_Mul(lookAt, AM_V4(-inner->GetHalfWidth(), inner->GetHalfDepth(), -inner->GetHalfHeight(), 1.0f)).XYZ;
-    //         iP3 = AM_Mul(lookAt, AM_V4(inner->GetHalfWidth(), -inner->GetHalfDepth(), -inner->GetHalfHeight(), 1.0f)).XYZ;
-    //         iP4 = AM_Mul(lookAt, AM_V4(-inner->GetHalfWidth(), -inner->GetHalfDepth(), inner->GetHalfHeight(), 1.0f)).XYZ;
-
-    //         oP1 = AM_Mul(lookAt, AM_V4(-outer->GetHalfWidth(), -outer->GetHalfDepth(), -outer->GetHalfHeight(), 1.0f)).XYZ;
-    //         oP2 = AM_Mul(lookAt, AM_V4(-outer->GetHalfWidth(), outer->GetHalfDepth(), -outer->GetHalfHeight(), 1.0f)).XYZ;
-    //         oP3 = AM_Mul(lookAt, AM_V4(outer->GetHalfWidth(), -outer->GetHalfDepth(), -outer->GetHalfHeight(), 1.0f)).XYZ;
-    //         oP4 = AM_Mul(lookAt, AM_V4(-outer->GetHalfWidth(), -outer->GetHalfDepth(), outer->GetHalfHeight(), 1.0f)).XYZ;
-    //         break;
-    //     }
-
-    //     AmVector3 iU = Normalize(iP2 - iP1);
-    //     AmVector3 iV = Normalize(iP3 - iP1);
-    //     AmVector3 iW = Normalize(iP4 - iP1);
-
-    //     AmVector3 oU = Normalize(oP2 - oP1);
-    //     AmVector3 oV = Normalize(oP3 - oP1);
-    //     AmVector3 oW = Normalize(oP4 - oP1);
-
-    //     const AmReal32 iUX = Dot(iU, x);
-    //     const AmReal32 iVX = Dot(iV, x);
-    //     const AmReal32 iWX = Dot(iW, x);
-
-    //     const AmReal32 oUX = Dot(oU, x);
-    //     const AmReal32 oVX = Dot(oV, x);
-    //     const AmReal32 oWX = Dot(oW, x);
-
-    //     const AmReal32 iUP1 = Dot(iU, iP1);
-    //     const AmReal32 iVP1 = Dot(iV, iP1);
-    //     const AmReal32 iWP1 = Dot(iW, iP1);
-
-    //     const AmReal32 iUP2 = Dot(iU, iP2);
-    //     const AmReal32 iVP3 = Dot(iV, iP3);
-    //     const AmReal32 iWP4 = Dot(iW, iP4);
-
-    //     const AmReal32 oUP1 = Dot(oU, oP1);
-    //     const AmReal32 oVP1 = Dot(oV, oP1);
-    //     const AmReal32 oWP1 = Dot(oW, oP1);
-
-    //     const AmReal32 oUP2 = Dot(oU, oP2);
-    //     const AmReal32 oVP3 = Dot(oV, oP3);
-    //     const AmReal32 oWP4 = Dot(oW, oP4);
-
-    //     if (AM_BETWEEN(iUX, iUP1, iUP2) && AM_BETWEEN(iVX, iVP1, iVP3) && AM_BETWEEN(iWX, iWP1, iWP4))
-    //         return 1.0f;
-
-    //     if (!(AM_BETWEEN(oUX, oUP1, oUP2) && AM_BETWEEN(oVX, oVP1, oVP3) && AM_BETWEEN(oWX, oWP1, oWP4)))
-    //         return m_maxAttenuationFactor;
-
-    //     switch (upAxis)
-    //     {
-    //     default:
-    //     case eGameEngineUpAxis_Y:
-    //         {
-    //             const AmReal32 dP1 = AM_ABS(Dot(x - oP1, Normalize(oP2 - oP1))) / (outer->GetHalfDepth() - inner->GetHalfDepth());
-    //             const AmReal32 dP2 = AM_ABS(Dot(x - oP2, Normalize(oP1 - oP2))) / (outer->GetHalfDepth() - inner->GetHalfDepth());
-    //             const AmReal32 dP3 = AM_ABS(Dot(x - oP3, Normalize(oP1 - oP3))) / (outer->GetHalfWidth() - inner->GetHalfWidth());
-    //             const AmReal32 dP4 = AM_ABS(Dot(x - oP4, Normalize(oP1 - oP4))) / (outer->GetHalfHeight() -
-    //             inner->GetHalfHeight()); const AmReal32 dP5 = AM_ABS(Dot(x - oP1, Normalize(oP3 - oP1))) / (outer->GetHalfWidth()
-    //             - inner->GetHalfWidth()); const AmReal32 dP6 = AM_ABS(Dot(x - oP1, Normalize(oP4 - oP1))) /
-    //             (outer->GetHalfHeight() - inner->GetHalfHeight());
-
-    //             const AmReal32 shortestRoad = AM_MIN(dP1, AM_MIN(dP2, AM_MIN(dP3, AM_MIN(dP4, AM_MIN(dP5, dP6)))));
-
-    //             return AM_Lerp(m_maxAttenuationFactor, AM_CLAMP(shortestRoad, 0.0f, 1.0f), 1.0f);
-    //         }
-
-    //     case eGameEngineUpAxis_Z:
-    //         {
-    //             const AmReal32 dP1 = AM_ABS(Dot(x - oP1, Normalize(oP2 - oP1))) / (outer->GetHalfHeight() -
-    //             inner->GetHalfHeight()); const AmReal32 dP2 = AM_ABS(Dot(x - oP2, Normalize(oP1 - oP2))) / (outer->GetHalfHeight()
-    //             - inner->GetHalfHeight()); const AmReal32 dP3 = AM_ABS(Dot(x - oP3, Normalize(oP1 - oP3))) /
-    //             (outer->GetHalfWidth() - inner->GetHalfWidth()); const AmReal32 dP4 = AM_ABS(Dot(x - oP4, Normalize(oP1 - oP4))) /
-    //             (outer->GetHalfDepth() - inner->GetHalfDepth()); const AmReal32 dP5 = AM_ABS(Dot(x - oP1, Normalize(oP3 - oP1))) /
-    //             (outer->GetHalfWidth() - inner->GetHalfWidth()); const AmReal32 dP6 = AM_ABS(Dot(x - oP1, Normalize(oP4 - oP1))) /
-    //             (outer->GetHalfDepth() - inner->GetHalfDepth());
-
-    //             const AmReal32 shortestRoad = AM_MIN(dP1, AM_MIN(dP2, AM_MIN(dP3, AM_MIN(dP4, AM_MIN(dP5, dP6)))));
-
-    //             return AM_Lerp(m_maxAttenuationFactor, AM_CLAMP(shortestRoad, 0.0f, 1.0f), 1.0f);
-    //         }
-    //     }
-    // }
 
     AmReal32 CapsuleAttenuationZone::GetAttenuationFactor(
         const Attenuation* attenuation, const AmVector3& soundLocation, const Listener& listener)
     {
-        m_innerShape->SetLocation(soundLocation);
-        m_innerShape->SetOrientation(Orientation::Zero());
-
-        m_outerShape->SetLocation(soundLocation);
-        m_outerShape->SetOrientation(Orientation::Zero());
-
-        return GetFactor(attenuation, soundLocation, listener, kMatrix4Identity);
+        return GetGainAt(attenuation, ToSoundFrame(soundLocation, listener));
     }
 
     AmReal32 CapsuleAttenuationZone::GetAttenuationFactor(const Attenuation* attenuation, const Entity& entity, const Listener& listener)
@@ -320,64 +187,27 @@ namespace SparkyStudios::Audio::Amplitude
     AmReal32 CapsuleAttenuationZone::GetAttenuationFactor(
         const Attenuation* attenuation, const AmVector3& soundLocation, const Orientation& soundOrientation, const Listener& listener)
     {
-        m_innerShape->SetLocation(soundLocation);
-        m_innerShape->SetOrientation(soundOrientation);
-
-        m_outerShape->SetLocation(soundLocation);
-        m_outerShape->SetOrientation(soundOrientation);
-
-        return GetFactor(attenuation, soundLocation, listener, soundOrientation.GetLookAtMatrix(kVector3Zero));
+        return GetGainAt(attenuation, ToSoundFrame(soundLocation, soundOrientation, listener));
     }
 
-    AmReal32 CapsuleAttenuationZone::GetFactor(
-        const Attenuation* attenuation, const AmVector3& soundLocation, const Listener& listener, AmMatrix4 lookAt)
+    AmReal32 CapsuleAttenuationZone::GetGainAt(const Attenuation* attenuation, const AmVector3& position) const
     {
-        const auto* inner = dynamic_cast<CapsuleShape*>(m_innerShape.get());
-        const auto* outer = dynamic_cast<CapsuleShape*>(m_outerShape.get());
+        const auto* inner = dynamic_cast<const CapsuleShape*>(m_innerShape.get());
+        const auto* outer = dynamic_cast<const CapsuleShape*>(m_outerShape.get());
 
-        lookAt = Mul(Translation(soundLocation), lookAt);
+        const AmReal32 innerDistance = DistanceToAxisSegment(*inner, position);
+        const AmReal32 outerDistance = DistanceToAxisSegment(*outer, position);
 
-        const AmVector3& x = listener.GetLocation();
-
-        const AmReal32 distanceToOrigin = Length(Sub(x, soundLocation));
-
-        const AmReal32 innerHalfHeight = inner->GetHalfHeight() - inner->GetRadius();
-        const AmReal32 outerHalfHeight = outer->GetHalfHeight() - outer->GetRadius();
-
-        const AmVector3 iA = Transform(lookAt, { 0.0f, 0.0f, innerHalfHeight, 1.0f }).xyz;
-        const AmVector3 iB = Transform(lookAt, { 0.0f, 0.0f, -innerHalfHeight, 1.0f }).xyz;
-
-        const AmVector3 oA = Transform(lookAt, { 0.0f, 0.0f, outerHalfHeight, 1.0f }).xyz;
-        const AmVector3 oB = Transform(lookAt, { 0.0f, 0.0f, -outerHalfHeight, 1.0f }).xyz;
-
-        const AmVector3 iE = Sub(iB, iA);
-        const AmVector3 iM = Cross(iA, iB);
-
-        const AmVector3 oE = Sub(oB, oA);
-        const AmVector3 oM = Cross(oA, oB);
-
-        const AmReal32 iDistanceToAxis = Length(Add(iM, Cross(iE, x))) / Length(iE);
-        const AmReal32 oDistanceToAxis = Length(Add(oM, Cross(oE, x))) / Length(oE);
-
-        if (oDistanceToAxis >= attenuation->GetMaxDistance())
+        if (outerDistance >= attenuation->GetMaxDistance())
             return 0.0f;
 
-        const AmReal32 gain = attenuation->GetGainCurve().Get(iDistanceToAxis);
+        const AmReal32 gain = attenuation->GetGainCurve().Get(innerDistance);
 
-        const AmReal32 iDistanceToA = Length(Sub(x, iA));
-        const AmReal32 iDistanceToB = Length(Sub(x, iB));
+        if (innerDistance <= inner->GetRadius())
+            return gain;
 
-        if (iDistanceToAxis <= inner->GetRadius() && distanceToOrigin <= innerHalfHeight)
-            return gain * 1.0f;
-
-        if (iDistanceToA <= inner->GetRadius() || iDistanceToB <= inner->GetRadius())
-            return gain * 1.0f;
-
-        if (oDistanceToAxis >= outer->GetRadius() && distanceToOrigin >= outerHalfHeight)
-            return gain * m_maxAttenuationFactor;
-
-        const AmReal32 rDelta = 1.0f - (oDistanceToAxis - inner->GetRadius()) / (outer->GetRadius() - inner->GetRadius());
-        const AmReal32 hDelta = 1.0f - (distanceToOrigin - inner->GetHalfHeight()) / (outer->GetHalfHeight() - inner->GetHalfHeight());
+        const AmReal32 rDelta = 1.0f - (outerDistance - inner->GetRadius()) / (outer->GetRadius() - inner->GetRadius());
+        const AmReal32 hDelta = 1.0f - (Length(position) - inner->GetHalfHeight()) / (outer->GetHalfHeight() - inner->GetHalfHeight());
 
         const AmReal32 delta = AM_MIN(rDelta, hDelta);
 

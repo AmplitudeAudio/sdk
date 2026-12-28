@@ -592,8 +592,9 @@ namespace SparkyStudios::Audio::Amplitude
 
         return RegisterPluginLibrary(descriptor, std::move(library), pluginPath);
 #else
-        amLogError("Plugins cannot be loaded from shared libraries on this platform. Link them statically and call "
-                   "Engine::RegisterStaticPlugins().");
+        amLogError(
+            "Plugins cannot be loaded from shared libraries on this platform. Link them statically and call "
+            "Engine::RegisterStaticPlugins().");
         return nullptr;
 #endif
     }
@@ -607,8 +608,7 @@ namespace SparkyStudios::Audio::Amplitude
     {
         if (IsEngineRunning())
         {
-            amLogError(
-                "Static plugins cannot be registered while the engine is initialized. Register them before Engine::Initialize().");
+            amLogError("Static plugins cannot be registered while the engine is initialized. Register them before Engine::Initialize().");
             return false;
         }
 
@@ -1359,7 +1359,8 @@ namespace SparkyStudios::Audio::Amplitude
         // Callbacks queued while the engine was paused never ran, and point into the state released below.
         std::function<void(AmTime)> dropped;
         while (_nextFrameCallbacks.TryDequeue(dropped))
-        {}
+        {
+        }
 
         _defaultListener = nullptr;
 
@@ -1777,16 +1778,29 @@ namespace SparkyStudios::Audio::Amplitude
             *pitch *= channel->GetDopplerFactor(listener->GetId());
     }
 
-    // The gain a sound object has at the given distance of its listener, for its audibility. The shape of its attenuation is
-    // left out: the audio thread moves it to each sound it evaluates.
-    static AmReal32 CalculateDistanceGain(const SoundObject& object, const ListenerInternalState* listener, const AmVector3& location)
+    // The gain the attenuation of a sound object gives it where it is, for its audibility.
+    static AmReal32 CalculateDistanceGain(
+        const SoundObject& object,
+        const ListenerInternalState* listener,
+        const AmVector3& location,
+        const Orientation& orientation,
+        const bool hasEntity)
     {
         const Attenuation* attenuation = object.GetAttenuation();
-        if (attenuation == nullptr || listener == nullptr || object.GetSpatialization() == eSpatialization_None)
+        if (attenuation == nullptr || listener == nullptr)
             return 1.0f;
 
-        const AmReal32 distance = Length(Sub(location, listener->GetLocation()));
-        return distance < attenuation->GetMaxDistance() ? attenuation->GetGainCurve().Get(distance) : 0.0f;
+        return GetSpatializedAttenuationGain(
+            *attenuation, object.GetSpatialization(), location, orientation, hasEntity,
+            Listener(const_cast<ListenerInternalState*>(listener)));
+    }
+
+    // Same for a sound about to be played.
+    static AmReal32 CalculateDistanceGain(
+        const SoundObject& object, const ListenerInternalState* listener, const AmVector3& location, const Entity& entity)
+    {
+        return CalculateDistanceGain(
+            object, listener, location, entity.Valid() ? entity.GetOrientation() : Orientation::Zero(), entity.Valid());
     }
 
     // Same for a channel. One with several instances is as important as its closest one.
@@ -1794,11 +1808,13 @@ namespace SparkyStudios::Audio::Amplitude
         const SoundObject& object, const ListenerInternalState* listener, const ChannelInternalState& channel)
     {
         if (!channel.IsInstancingEnabled() || channel.GetInstanceCount() == 0)
-            return CalculateDistanceGain(object, listener, channel.GetLocation());
+            return CalculateDistanceGain(object, listener, channel.GetLocation(), channel.GetEntity());
+
+        const bool hasEntity = channel.GetEntity().Valid();
 
         AmReal32 gain = 0.0f;
         for (const auto& instance : channel.GetInstances())
-            gain = AM_MAX(gain, CalculateDistanceGain(object, listener, instance.GetLocation()));
+            gain = AM_MAX(gain, CalculateDistanceGain(object, listener, instance.GetLocation(), instance.GetOrientation(), hasEntity));
 
         return gain;
     }
@@ -3354,7 +3370,8 @@ namespace SparkyStudios::Audio::Amplitude
         CalculateGainAndPitch(
             &gain, &pitch, listener, nullptr, handle->GetGain().GetValue(), handle->GetPitch().GetValue(), handle->GetBus().GetState(),
             handle->GetSpatialization(), userGain);
-        const AmReal32 distanceGain = CalculateDistanceGain(*handle, listener, isEntityScope ? entity.GetLocation() : location);
+        const AmReal32 distanceGain =
+            CalculateDistanceGain(*handle, listener, isEntityScope ? entity.GetLocation() : location, isEntityScope ? entity : Entity());
         const ChannelPriority priority{ handle->GetPriority().GetValue(), gain * distanceGain };
         // Reading the priorities clears the flags UpdateChannels() looks for.
         _state->channelPriorityDirty = true;
@@ -3429,7 +3446,8 @@ namespace SparkyStudios::Audio::Amplitude
         CalculateGainAndPitch(
             &gain, &pitch, listener, nullptr, handle->GetGain().GetValue(), handle->GetPitch().GetValue(), handle->GetBus().GetState(),
             handle->GetSpatialization(), userGain);
-        const AmReal32 distanceGain = CalculateDistanceGain(*handle, listener, isEntityScope ? entity.GetLocation() : location);
+        const AmReal32 distanceGain =
+            CalculateDistanceGain(*handle, listener, isEntityScope ? entity.GetLocation() : location, isEntityScope ? entity : Entity());
         const ChannelPriority priority{ handle->GetPriority().GetValue(), gain * distanceGain };
         // Reading the priorities clears the flags UpdateChannels() looks for.
         _state->channelPriorityDirty = true;
@@ -3503,7 +3521,8 @@ namespace SparkyStudios::Audio::Amplitude
         CalculateGainAndPitch(
             &gain, &pitch, listener, nullptr, handle->GetGain().GetValue(), handle->GetPitch().GetValue(), handle->GetBus().GetState(),
             handle->GetSpatialization(), userGain);
-        const AmReal32 distanceGain = CalculateDistanceGain(*handle, listener, isEntityScope ? entity.GetLocation() : location);
+        const AmReal32 distanceGain =
+            CalculateDistanceGain(*handle, listener, isEntityScope ? entity.GetLocation() : location, isEntityScope ? entity : Entity());
         const ChannelPriority priority{ handle->GetPriority().GetValue(), gain * distanceGain };
         // Reading the priorities clears the flags UpdateChannels() looks for.
         _state->channelPriorityDirty = true;
