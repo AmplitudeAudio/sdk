@@ -28,29 +28,6 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
     namespace
     {
-        /// Output samples between two frames of the game.
-        constexpr std::uint64_t kFrame = 800;
-
-        /// Frames of each of the two tones, and of a pass of the looped one.
-        constexpr AmUInt64 kToneFrames = 12000;
-
-        /// How far from its expected place a layer can be: a voice starts, and publishes its position, block by block.
-        constexpr AmUInt64 kTolerance = 1600;
-
-        RenderSettings SmallBlocks(std::uint64_t duration)
-        {
-            RenderSettings settings;
-            settings.configFile = ConfigName("isolated", 256, 48000, ".config.amconfig");
-            settings.blockSize = 256;
-            settings.durationSamples = duration;
-            return settings;
-        }
-
-        bool IsNear(AmUInt64 value, AmUInt64 expected)
-        {
-            return (value > expected ? value - expected : expected - value) < kTolerance;
-        }
-
         void SetSwitch(const char* state)
         {
             amEngine->GetSwitchHandle(kSwitchName)->SetState(AmString(state));
@@ -59,46 +36,6 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         Channel PlaySwitch(const char* name, float gain = 0.5f)
         {
             return amEngine->Play(amEngine->GetSwitchContainerHandle(name), kVector3Zero, gain);
-        }
-
-        Channel PlayCollection(const char* name, float gain = 0.5f)
-        {
-            return amEngine->Play(amEngine->GetCollectionHandle(name), kVector3Zero, gain);
-        }
-
-        void StopAll(const std::vector<Channel>& channels)
-        {
-            for (const Channel& channel : channels)
-                channel.Stop(0.0);
-        }
-
-        /// The sounds played by the voices of a real channel. Voices on their way out are left out.
-        std::vector<AmSoundID> VoiceSounds(const Channel& channel)
-        {
-            const RealChannel& real = channel.GetState()->GetRealChannel();
-
-            std::vector<AmSoundID> sounds;
-            for (const AmUInt32 layer : real.GetMixerLayerIds())
-                if (!real.IsLayerStopping(layer))
-                    sounds.push_back(real.GetSoundInstance(layer)->GetSound()->GetId());
-
-            return sounds;
-        }
-
-        bool IsVirtual(const Channel& channel)
-        {
-            return channel.GetState()->IsVirtual() && !channel.GetState()->IsReal();
-        }
-
-        bool IsPromoted(const Channel& channel)
-        {
-            return !channel.GetState()->IsVirtual() && channel.GetState()->IsReal();
-        }
-
-        void ListenTo(const Channel& channel, StopRecord& ends, StopRecord& stops)
-        {
-            channel.On(eChannelEvent_End, &RecordStop, &ends);
-            channel.On(eChannelEvent_Stop, &RecordStop, &stops);
         }
     } // namespace
 

@@ -836,6 +836,12 @@ namespace SparkyStudios::Audio::Amplitude
         // Selects the next sound of the collection, and describes how to play it. Empty when there is none.
         std::optional<VirtualLayer> SelectCollectionLayer();
 
+        // Same, once the given sound of a PlayAll collection is over or was skipped. Empty when all of them are.
+        std::optional<VirtualLayer> SelectNextLayer(const SoundImpl* played);
+
+        // Whether the channel plays the sounds of a collection one after the other.
+        [[nodiscard]] bool PlaysAll() const;
+
         // Asks the scheduler of a collection for a sound this channel did not play yet.
         SoundImpl* SelectSound(CollectionImpl& collection);
 
@@ -850,6 +856,13 @@ namespace SparkyStudios::Audio::Amplitude
 
         // Starts the voices of the virtual layers where their cursors are. The channel is not virtual anymore.
         bool ResumeVirtualLayers(AmTime fadeIn);
+
+        // Starts a voice for the first sound of a PlayAll collection that can have one, after the given one could not. Settles
+        // the channel when it already played some and none is left.
+        bool StartNextVoice(VirtualLayer failed, RealChannelPlayOptions options);
+
+        // Moves a virtual PlayAll collection to the sound it would play at the given clock. To call before DropEndedLayers().
+        void AdvanceVirtualLayers(AmUInt64 clock);
 
         // Drops the virtual layers that ended at the given clock. Returns whether the channel ended with them.
         bool DropEndedLayers(AmUInt64 clock);

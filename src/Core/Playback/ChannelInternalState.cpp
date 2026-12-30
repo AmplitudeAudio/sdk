@@ -798,14 +798,16 @@ namespace SparkyStudios::Audio::Amplitude
     bool ChannelInternalState::ResumeVirtualLayers(AmTime fadeIn)
     {
         const AmUInt64 now = _engine->GetMixer()->GetAudioClock();
-        const AmTime startFadeIn = std::exchange(_startFadeIn, 0.0);
 
         // The clock may have reached the end of a layer since the last UpdateState().
+        AdvanceVirtualLayers(now);
         if (DropEndedLayers(now))
         {
             EndVirtual();
             return false;
         }
+
+        const AmTime startFadeIn = std::exchange(_startFadeIn, 0.0);
 
         std::vector<RealChannelPlayOptions> options;
         for (VirtualLayer& layer : _virtualLayers)
@@ -848,9 +850,40 @@ namespace SparkyStudios::Audio::Amplitude
         }
 
         // Without any layer, the switch container still waits for its switch, on a real channel now.
-        const std::vector<VirtualLayer> layers = std::exchange(_virtualLayers, {});
+        std::vector<VirtualLayer> layers = std::exchange(_virtualLayers, {});
         _virtual = false;
-        return layers.empty() || StartVoices(layers, options);
+        if (layers.empty() || StartVoices(layers, options))
+            return true;
+
+        return PlaysAll() && StartNextVoice(std::move(layers.front()), std::move(options.front()));
+    }
+
+    bool ChannelInternalState::StartNextVoice(VirtualLayer failed, RealChannelPlayOptions options)
+    {
+        // Whether the collection was about to start with this sound: the next one then starts in its place.
+        const bool starts = failed.justStarted || options.startFrame != kVoiceAsap;
+        if (!starts)
+            options.fadeIn = 0.0;
+
+        options.startPosition = 0;
+        options.startPositionClock = kVoiceAsap;
+
+        std::optional<VirtualLayer> next = SelectNextLayer(failed.GetSound());
+        while (next)
+        {
+            std::vector<VirtualLayer> layers;
+            layers.push_back(std::move(*next));
+            if (StartVoices(layers, { options }))
+                return true;
+
+            next = SelectNextLayer(layers.front().GetSound());
+        }
+
+        // It played some of its sounds, and has no other left: that is its natural end.
+        if (!starts)
+            EndVirtual();
+
+        return false;
     }
 
     bool ChannelInternalState::StartVoices(const std::vector<VirtualLayer>& layers, const std::vector<RealChannelPlayOptions>& options)
@@ -898,6 +931,37 @@ namespace SparkyStudios::Audio::Amplitude
     {
         for (VirtualLayer& layer : _virtualLayers)
             layer.justStarted = false;
+    }
+
+    bool ChannelInternalState::PlaysAll() const
+    {
+        return _collection != nullptr && _collection->GetDefinition()->play_mode() == CollectionPlayMode_PlayAll;
+    }
+
+    void ChannelInternalState::AdvanceVirtualLayers(AmUInt64 clock)
+    {
+        if (!PlaysAll())
+            return;
+
+        // Several sounds may elapse at once. Without a next one, the last layer is left as it is: ended.
+        while (!_virtualLayers.empty() && !_virtualLayers.front().justStarted && _virtualLayers.front().cursor.HasEnded(clock))
+        {
+            VirtualLayer& layer = _virtualLayers.front();
+
+            // A cursor anchored on its end, like one that was paused there, has no end clock of its own.
+            const AmUInt64 endClock = AM_MAX(layer.cursor.EndClock(), layer.cursor.GetAnchorClock());
+
+            // A sound that cannot keep its place does not take the rest of the collection with it.
+            std::optional<VirtualLayer> next = SelectNextLayer(layer.GetSound());
+            while (next && !AnchorLayer(*next, 0, endClock))
+                next = SelectNextLayer(next->GetSound());
+
+            if (!next)
+                return;
+
+            layer = std::move(*next);
+            _startFadeIn = 0.0; // It was for the sound that ended.
+        }
     }
 
     bool ChannelInternalState::DropEndedLayers(AmUInt64 clock)
@@ -1263,9 +1327,12 @@ namespace SparkyStudios::Audio::Amplitude
                 if (!_awaitsRealChannel)
                     SettleStopped();
             }
-            else if (DropEndedLayers(_engine->GetMixer()->GetAudioClock()))
+            else
             {
-                EndVirtual();
+                const AmUInt64 now = _engine->GetMixer()->GetAudioClock();
+                AdvanceVirtualLayers(now);
+                if (DropEndedLayers(now))
+                    EndVirtual();
             }
             break;
         default:
@@ -1544,6 +1611,12 @@ namespace SparkyStudios::Audio::Amplitude
         }
 
         return VirtualLayer(sound, sound->GetInstanceSettings(_collection), sound->GetInstanceEffect(_collection), _collection);
+    }
+
+    std::optional<VirtualLayer> ChannelInternalState::SelectNextLayer(const SoundImpl* played)
+    {
+        _realChannel.MarkAsPlayed(played);
+        return _realChannel.AllSoundsHasPlayed() ? std::nullopt : SelectCollectionLayer();
     }
 
     bool ChannelInternalState::PlaySwitchContainerState(const std::vector<SwitchContainerItem>& items, bool entersState)

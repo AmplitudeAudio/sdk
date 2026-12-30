@@ -27,19 +27,6 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
     namespace
     {
-        /// Output samples between two frames of the game.
-        constexpr std::uint64_t kFrame = 800;
-
-        /// Several blocks are rendered between two frames of the game: what the engine only fixes on the next frame is heard.
-        RenderSettings SmallBlocks(std::uint64_t duration)
-        {
-            RenderSettings settings;
-            settings.configFile = ConfigName("isolated", 256, 48000, ".config.amconfig");
-            settings.blockSize = 256;
-            settings.durationSamples = duration;
-            return settings;
-        }
-
         AmUInt64 LoopDistance(AmUInt64 a, AmUInt64 b, AmUInt64 length)
         {
             const AmUInt64 distance = (a > b ? a - b : b - a) % length;

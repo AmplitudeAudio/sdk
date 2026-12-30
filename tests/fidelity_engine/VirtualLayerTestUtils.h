@@ -21,8 +21,74 @@
 #include <Core/Playback/ChannelInternalState.h>
 #include <Mixer/Amplimix.h>
 
+#include "EngineRenderUtils.h"
+
 namespace SparkyStudios::Audio::Amplitude::Tests
 {
+    /// Output samples between two frames of the game.
+    constexpr std::uint64_t kFrame = 800;
+
+    /// Frames of each of the two tones, and of a pass of the looped one.
+    constexpr AmUInt64 kToneFrames = 12000;
+
+    /// How far from its expected place a layer can be: a voice starts, and publishes its position, block by block.
+    constexpr AmUInt64 kTolerance = 1600;
+
+    /// Several blocks are rendered between two frames of the game: what the engine only fixes on the next frame is heard.
+    inline Fidelity::RenderSettings SmallBlocks(std::uint64_t duration)
+    {
+        Fidelity::RenderSettings settings;
+        settings.configFile = Fidelity::ConfigName("isolated", 256, 48000, ".config.amconfig");
+        settings.blockSize = 256;
+        settings.durationSamples = duration;
+        return settings;
+    }
+
+    inline bool IsNear(AmUInt64 value, AmUInt64 expected)
+    {
+        return (value > expected ? value - expected : expected - value) < kTolerance;
+    }
+
+    inline Channel PlayCollection(const char* name, float gain = 0.5f)
+    {
+        return amEngine->Play(amEngine->GetCollectionHandle(name), kVector3Zero, gain);
+    }
+
+    inline void StopAll(const std::vector<Channel>& channels)
+    {
+        for (const Channel& channel : channels)
+            channel.Stop(0.0);
+    }
+
+    inline bool IsVirtual(const Channel& channel)
+    {
+        return channel.GetState()->IsVirtual() && !channel.GetState()->IsReal();
+    }
+
+    inline bool IsPromoted(const Channel& channel)
+    {
+        return !channel.GetState()->IsVirtual() && channel.GetState()->IsReal();
+    }
+
+    inline void ListenTo(const Channel& channel, StopRecord& ends, StopRecord& stops)
+    {
+        channel.On(eChannelEvent_End, &RecordStop, &ends);
+        channel.On(eChannelEvent_Stop, &RecordStop, &stops);
+    }
+
+    /// The sounds played by the voices of a real channel. Voices on their way out are left out.
+    inline std::vector<AmSoundID> VoiceSounds(const Channel& channel)
+    {
+        const RealChannel& real = channel.GetState()->GetRealChannel();
+
+        std::vector<AmSoundID> sounds;
+        for (const AmUInt32 layer : real.GetMixerLayerIds())
+            if (!real.IsLayerStopping(layer))
+                sounds.push_back(real.GetSoundInstance(layer)->GetSound()->GetId());
+
+        return sounds;
+    }
+
     /// The source frames the voices of a real channel are at, sorted. Voices on their way out are left out.
     inline std::vector<AmUInt64> VoiceFrames(const Channel& channel)
     {

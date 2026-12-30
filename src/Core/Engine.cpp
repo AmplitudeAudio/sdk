@@ -2916,8 +2916,8 @@ namespace SparkyStudios::Audio::Amplitude
             scanned = scanned || &*reverseIterator == &*state;
 
             // A channel the game paused while it was virtual stays virtual until it is resumed: it must not take a real
-            // channel from a sound that is audible.
-            if (!state->IsReal() && !state->Paused())
+            // channel from a sound that is audible. Neither must one that just ended, and only waits for its events to fire.
+            if (!state->IsReal() && !state->Paused() && !state->Stopped())
             {
                 // First check if there are any free real channels.
                 if (!realFreeList->empty())
