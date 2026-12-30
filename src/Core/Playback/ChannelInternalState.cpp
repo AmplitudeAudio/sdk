@@ -359,6 +359,7 @@ namespace SparkyStudios::Audio::Amplitude
 
         // Same as a demoted paused channel: the layers are frozen here until the game resumes them.
         const AmUInt64 now = _engine->GetMixer()->GetAudioClock();
+        LandSeeks(now);
         for (VirtualLayer& layer : _virtualLayers)
             ReanchorLayer(layer, now);
 
@@ -390,7 +391,7 @@ namespace SparkyStudios::Audio::Amplitude
 
     bool ChannelInternalState::SetPlaybackPosition(AmTime position, AmUInt64 clock)
     {
-        if (!Valid())
+        if (!_virtual && !Valid())
             return false;
 
         if (_instancingEnabled && _instancingMode == eChannelInstanceMode_Separate)
@@ -400,12 +401,13 @@ namespace SparkyStudios::Audio::Amplitude
             return false;
         }
 
-        return _realChannel.Seek(position, clock);
+        // First: a virtual channel has no voice to seek, even if it was given a real channel.
+        return _virtual ? SeekVirtual(position, clock) : _realChannel.Seek(position, clock);
     }
 
     AmTime ChannelInternalState::GetPlaybackPosition() const
     {
-        if (!Valid())
+        if (!_virtual && !Valid())
             return 0.0;
 
         if (_instancingEnabled && _instancingMode == eChannelInstanceMode_Separate)
@@ -417,7 +419,7 @@ namespace SparkyStudios::Audio::Amplitude
             return 0.0;
         }
 
-        return _realChannel.GetPlaybackPosition();
+        return _virtual ? GetVirtualPosition() : _realChannel.GetPlaybackPosition();
     }
 
     bool ChannelInternalState::ScheduleStart(AmUInt64 clock)
@@ -720,6 +722,129 @@ namespace SparkyStudios::Audio::Amplitude
         MoveAnchor(layer, layer.instances.empty() ? heardClock : kFrozenClock, clock);
     }
 
+    std::optional<VirtualCursor> ChannelInternalState::SeekCursor(const VirtualLayer& layer, AmUInt64 position, AmUInt64 clock) const
+    {
+        const AmUInt64 heardClock = _virtualPaused ? kFrozenClock : clock;
+        if (!layer.justStarted && layer.cursor.HasEnded(heardClock))
+            return std::nullopt;
+
+        VirtualCursor cursor;
+        const AmUInt64 anchorClock = AM_MAX(clock, layer.cursor.GetAnchorClock());
+        if (!AnchorCursor(layer, cursor, position, anchorClock, layer.cursor.LoopsRemainingAt(heardClock)))
+            return std::nullopt;
+
+        return cursor;
+    }
+
+    std::optional<VirtualCursor> ChannelInternalState::GetLandedSeek(const VirtualLayer& layer, AmUInt64 clock) const
+    {
+        if (!layer.seek || layer.seek->clock > clock || !layer.instances.empty())
+            return std::nullopt;
+
+        return SeekCursor(layer, layer.seek->position, layer.seek->clock);
+    }
+
+    void ChannelInternalState::ApplySeek(VirtualLayer& layer, const VirtualCursor& cursor)
+    {
+        const AmUInt64 clock = cursor.GetAnchorClock();
+        layer.fadeIn = GetFadeLeft(layer, clock);
+        if (layer.GetSound()->GetLoopCount() != 0)
+            layer.passesLeft = cursor.LoopsRemainingAt(clock);
+
+        layer.cursor = cursor;
+        layer.releasedLayerId = kAmInvalidObjectId;
+    }
+
+    void ChannelInternalState::LandSeeks(AmUInt64 clock)
+    {
+        for (VirtualLayer& layer : _virtualLayers)
+        {
+            if (!layer.seek || layer.seek->clock > clock)
+                continue;
+
+            if (const std::optional<VirtualCursor> cursor = GetLandedSeek(layer, clock))
+                ApplySeek(layer, *cursor);
+
+            layer.seek.reset();
+        }
+    }
+
+    bool ChannelInternalState::SeekVirtual(AmTime position, AmUInt64 clock)
+    {
+        // The clock reached all of this since the last UpdateState(): the seek is for what plays now.
+        const AmUInt64 now = _engine->GetMixer()->GetAudioClock();
+        BeginVirtual();
+        LandSeeks(now);
+        AdvanceVirtualLayers(_virtualPaused ? kFrozenClock : now);
+
+        if (_virtualLayers.size() != 1)
+        {
+            amLogWarning(
+                "Cannot seek virtual channel " AM_ID_CHAR_FMT ". Seeking is only supported on single-layer channels.", _channelStateId);
+            return false;
+        }
+
+        VirtualLayer& layer = _virtualLayers.front();
+        const SoundImpl* sound = layer.GetSound();
+        if (!sound->IsLoaded() || sound->GetFormat().GetFramesCount() == 0)
+            return false;
+
+        // A voice seeks to the last frame at most: it still ends, or starts its next pass, on its own.
+        const SoundFormat& format = sound->GetFormat();
+        const AmUInt64 frame = RealChannel::ToSourceFrame(position, format, format.GetFramesCount() - 1);
+
+        if (clock != kVoiceAsap && clock > now)
+        {
+            layer.seek = { frame, clock };
+            return true;
+        }
+
+        const std::optional<VirtualCursor> cursor = SeekCursor(layer, frame, now);
+        if (!cursor)
+            return false;
+
+        ApplySeek(layer, *cursor);
+
+        // As on a real channel: a streamed voice only keeps its newest seek.
+        if (sound->IsStream())
+            layer.seek.reset();
+
+        return true;
+    }
+
+    AmTime ChannelInternalState::GetVirtualPosition() const
+    {
+        if (_virtualLayers.size() != 1)
+        {
+            amLogWarning(
+                "Cannot query playback position for virtual channel " AM_ID_CHAR_FMT
+                ". Playback position is only supported on single-layer channels.",
+                _channelStateId);
+            return 0.0;
+        }
+
+        const VirtualLayer& layer = _virtualLayers.front();
+        const SoundImpl* sound = layer.GetSound();
+        if (!sound->IsLoaded() || sound->GetFormat().GetSampleRate() == 0)
+            return 0.0;
+
+        // A seek that landed since the last frame is only applied on the next one.
+        const AmUInt64 now = _engine->GetMixer()->GetAudioClock();
+        const VirtualCursor cursor = GetLandedSeek(layer, now).value_or(layer.cursor);
+        const AmUInt64 frame = cursor.PositionAt(_virtualPaused ? kFrozenClock : now);
+
+        return static_cast<AmTime>(frame) * kAmSecond / static_cast<AmTime>(sound->GetFormat().GetSampleRate());
+    }
+
+    AmTime ChannelInternalState::GetFadeLeft(const VirtualLayer& layer, AmUInt64 clock) const
+    {
+        const AmUInt64 anchorClock = layer.cursor.GetAnchorClock();
+        const AmUInt64 elapsed = clock > anchorClock ? clock - anchorClock : 0;
+        const AmTime duration = static_cast<AmTime>(elapsed) * kAmSecond / static_cast<AmTime>(_engine->GetMixer()->GetOutputSampleRate());
+
+        return AM_MAX(layer.fadeIn - duration, 0.0);
+    }
+
     bool ChannelInternalState::PlaysInstances() const
     {
         return _instancingEnabled && _instancingMode == eChannelInstanceMode_Separate && !_instancesMap.empty();
@@ -761,6 +886,7 @@ namespace SparkyStudios::Audio::Amplitude
             return;
 
         const AmUInt64 now = _engine->GetMixer()->GetAudioClock();
+        LandSeeks(now);
         for (VirtualLayer& layer : _virtualLayers)
             AnchorInstances(layer, now);
     }
@@ -839,6 +965,7 @@ namespace SparkyStudios::Audio::Amplitude
             }
 
             layer.releasedLayerId = data.mixerLayerId;
+            layer.seek = _realChannel.GetPendingSeek(data);
             _virtualLayers.push_back(std::move(layer));
         }
 
@@ -870,6 +997,7 @@ namespace SparkyStudios::Audio::Amplitude
     {
         // The layers were frozen while paused: they run again from here.
         const AmUInt64 now = _engine->GetMixer()->GetAudioClock();
+        LandSeeks(now);
         for (VirtualLayer& layer : _virtualLayers)
         {
             ReanchorLayer(layer, now);
@@ -911,6 +1039,7 @@ namespace SparkyStudios::Audio::Amplitude
         BeginVirtual();
         FollowSwitch();
         const AmUInt64 now = _engine->GetMixer()->GetAudioClock();
+        LandSeeks(now);
         AdvanceVirtualLayers(now);
         if (DropEndedLayers(now))
         {
@@ -924,6 +1053,7 @@ namespace SparkyStudios::Audio::Amplitude
             const AmUInt64 anchorClock = layer.cursor.GetAnchorClock();
 
             RealChannelPlayOptions& layerOptions = options.emplace_back();
+            layerOptions.seek = layer.seek;
             const AmUInt64 instanceClock = layer.justStarted ? kFrozenClock : now;
             for (const auto& [id, cursor] : layer.instances)
             {
@@ -960,10 +1090,7 @@ namespace SparkyStudios::Audio::Amplitude
             {
                 // The voice may run at another rate than the cursor did: it only catches up from here.
                 layerOptions.startPositionClock = now;
-
-                const AmTime elapsed =
-                    static_cast<AmTime>(now - anchorClock) * kAmSecond / static_cast<AmTime>(_engine->GetMixer()->GetOutputSampleRate());
-                layerOptions.fadeIn = AM_MAX(fadeIn, layer.fadeIn - elapsed);
+                layerOptions.fadeIn = AM_MAX(fadeIn, GetFadeLeft(layer, now));
             }
 
             AttachScheduledCommand(layerOptions);
@@ -995,6 +1122,7 @@ namespace SparkyStudios::Audio::Amplitude
         options.startPosition = 0;
         options.startPositionClock = kVoiceAsap;
         options.instanceStarts.clear();
+        options.seek.reset();
 
         std::optional<VirtualLayer> next = SelectNextLayer(failed.GetSound());
         while (next)
@@ -1539,6 +1667,7 @@ namespace SparkyStudios::Audio::Amplitude
                 FollowSwitch();
 
                 const AmUInt64 now = _engine->GetMixer()->GetAudioClock();
+                LandSeeks(now);
                 AdvanceVirtualLayers(now);
                 if (DropEndedLayers(now))
                     EndVirtual();
@@ -1655,6 +1784,10 @@ namespace SparkyStudios::Audio::Amplitude
                 // Another voice, or a layer anchored again since the voice was released.
                 if (layer.releasedLayerId != mixerLayerId)
                     continue;
+
+                // The clock reached a seek during the fade: it lands at its own frame, wherever the voice was at the end.
+                if (layer.seek && layer.seek->clock <= frame)
+                    break;
 
                 // A voice still waiting for its scheduled start is not heard before that frame.
                 const AmUInt64 requested = _realChannel.GetRequestedStartFrame(mixerLayerId);

@@ -897,6 +897,29 @@ namespace SparkyStudios::Audio::Amplitude
         // Anchors the cursor of a virtual layer at a clock, on the place it had at another one.
         void MoveAnchor(VirtualLayer& layer, AmUInt64 heardClock, AmUInt64 clock);
 
+        // Gets the cursor a virtual layer has once it is moved to a source frame at a clock, with the passes it has left there. A
+        // layer that starts later still starts then. Empty when the layer is over by that clock, or cannot be anchored.
+        [[nodiscard]] std::optional<VirtualCursor> SeekCursor(const VirtualLayer& layer, AmUInt64 position, AmUInt64 clock) const;
+
+        // Same, for the scheduled seek of a layer. Also empty when there is none, or when the clock did not reach it yet. The
+        // sound of the channel does not play next to separate instances: it cannot seek then, as on a real channel.
+        [[nodiscard]] std::optional<VirtualCursor> GetLandedSeek(const VirtualLayer& layer, AmUInt64 clock) const;
+
+        // Gives a virtual layer the cursor of a seek. The Released event it was waiting for does not refine it anymore.
+        void ApplySeek(VirtualLayer& layer, const VirtualCursor& cursor);
+
+        // Applies the scheduled seeks the clock reached. To call before the layers are advanced, anchored again or dropped.
+        void LandSeeks(AmUInt64 clock);
+
+        // Seeks the only layer of a virtual channel.
+        bool SeekVirtual(AmTime position, AmUInt64 clock);
+
+        // Gets the playback position of the only layer of a virtual channel, in milliseconds.
+        [[nodiscard]] AmTime GetVirtualPosition() const;
+
+        // Gets what is left, in milliseconds, of the fade-in of a virtual layer at a clock.
+        [[nodiscard]] AmTime GetFadeLeft(const VirtualLayer& layer, AmUInt64 clock) const;
+
         // Anchors a cursor on the sound of a layer. Without a count, a finite loop has all its passes left.
         bool AnchorCursor(
             const VirtualLayer& layer,

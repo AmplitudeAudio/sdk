@@ -453,6 +453,12 @@ namespace SparkyStudios::Audio::Amplitude
         bool SeekVoice(AmUInt32 id, AmUInt32 layer, AmUInt64 position, AmUInt64 clock);
 
         /**
+         * @brief Checks whether the newest seek of a streamed voice is still waiting: for its stream, its clock, or the seek
+         * before it (game thread). Always @c false for an in-memory voice.
+         */
+        [[nodiscard]] bool HasPendingStreamSeek(AmUInt32 id, AmUInt32 layer);
+
+        /**
          * @brief Sends the recorded voice commands to the audio thread (game thread, once per frame).
          *
          * Commands that do not fit are kept for the next flush: nothing is dropped.

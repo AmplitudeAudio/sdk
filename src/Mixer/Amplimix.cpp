@@ -1360,6 +1360,14 @@ namespace SparkyStudios::Audio::Amplitude
         return SeekStreamedLayer(lay, position, clock);
     }
 
+    bool AmplimixImpl::HasPendingStreamSeek(AmUInt32 id, AmUInt32 layer)
+    {
+        std::lock_guard streamLock(_streamMutex);
+
+        const auto* lay = GetLayer(layer);
+        return lay->id == id && lay->streaming != nullptr && (lay->pendingStream != nullptr || lay->hasQueuedSeek);
+    }
+
     bool AmplimixImpl::SeekStreamedLayer(AmplimixLayerImpl* layer, AmUInt64 position, AmUInt64 clock)
     {
         if (layer->stopRequested)

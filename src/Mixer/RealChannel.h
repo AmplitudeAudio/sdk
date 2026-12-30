@@ -18,6 +18,7 @@
 #define _AM_IMPLEMENTATION_MIXER_REAL_CHANNEL_H
 
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -62,6 +63,15 @@ namespace SparkyStudios::Audio::Amplitude
     };
 
     /**
+     * @brief A seek that lands at a given frame of the audio clock.
+     */
+    struct ScheduledSeek
+    {
+        AmUInt64 position = 0; ///< Source frame heard from there.
+        AmUInt64 clock = 0; ///< Audio-clock frame it lands at.
+    };
+
+    /**
      * @brief Options taken by @c RealChannel::Play for a layer.
      *
      * @c startPosition and @c startPositionClock let a fresh voice resume at a virtual cursor's live position;
@@ -78,6 +88,7 @@ namespace SparkyStudios::Audio::Amplitude
         AmUInt64 commandFrame = kVoiceAsap; ///< Audio-clock frame of the command; kVoiceAsap when there is none.
         AmTime commandFade = 0.0; ///< Milliseconds.
         std::unordered_map<AmChannelInstanceID, InstanceStart> instanceStarts; ///< The other instances start at the beginning.
+        std::optional<ScheduledSeek> seek; ///< Given to the voice once it started.
     };
 
     /**
@@ -105,6 +116,11 @@ namespace SparkyStudios::Audio::Amplitude
          * @brief Initialize this channel.
          */
         void Initialize(AmChannelID index);
+
+        /**
+         * @brief Gets the source frame at a playback position in milliseconds, clamped between 0 and @p length.
+         */
+        [[nodiscard]] static AmUInt64 ToSourceFrame(AmTime position, const SoundFormat& format, AmUInt64 length);
 
         /**
          * @brief Play all the sound instances on the real channel.
@@ -445,6 +461,9 @@ namespace SparkyStudios::Audio::Amplitude
             SoundInstance* soundInstance = nullptr; ///< The sound instance playing on this layer
             std::unordered_map<AmChannelInstanceID, InstanceStart> instanceStarts; ///< The ones that do not start at the beginning.
 
+            /// The last seek scheduled at a later frame, or the last seek of a streamed sound. It may have landed since.
+            std::optional<ScheduledSeek> seek;
+
             /// Where an instance starts, or started, in this layer.
             [[nodiscard]] InstanceStart GetInstanceStart(AmChannelInstanceID id) const;
 
@@ -456,6 +475,10 @@ namespace SparkyStudios::Audio::Amplitude
 
         // Gets the only layer of the channel, not counting the ones on their way out next to it. Null when there are several.
         [[nodiscard]] const LayerData* FindSingleLayer() const;
+        [[nodiscard]] LayerData* FindSingleLayer();
+
+        // Gets the seek the voice of a layer was given, but did not reach yet.
+        [[nodiscard]] std::optional<ScheduledSeek> GetPendingSeek(const LayerData& data) const;
 
         void SyncCurrentInstancePipelines();
 

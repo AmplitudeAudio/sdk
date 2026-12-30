@@ -264,4 +264,127 @@ namespace SparkyStudios::Audio::Amplitude::Tests
     };
 
     AM_REGISTER_TEST_DESKTOP_ONLY(mixer_streaming, engine_resumes_each_virtual_streamed_instance);
+
+    // An immediate seek replaces a scheduled one the voice of a streamed sound did not reach yet: it is the one a demotion keeps,
+    // even when its stream is not ready, and the scheduled one does not come back.
+    AM_TEST_CASE(SingleChannelStreamingTestCase, mixer_streaming, engine_keeps_the_newest_seek_of_a_demoted_stream)
+    {
+    public:
+        void Run() override
+        {
+            Check(eScheduled::StillFilling);
+            Check(eScheduled::Posted);
+            Check(eScheduled::GivenByPromotion);
+            Check(eScheduled::WhileVirtual);
+        }
+
+    private:
+        /// Where the scheduled seek is when the immediate one is asked for.
+        enum class eScheduled
+        {
+            StillFilling,
+            Posted,
+            GivenByPromotion,
+            WhileVirtual,
+        };
+
+        void Check(eScheduled scheduled)
+        {
+            auto& mixer = amEngine->GetState()->mixer;
+            const AmUInt64 outputRate = mixer.GetDeviceDescription().mRequestedOutputSampleRate;
+            auto* forest = static_cast<SoundImpl*>(amEngine->GetSoundHandle("AMB_Forest"));
+            const SoundFormat& format = forest->GetFormat();
+            const AmTime lengthMs = static_cast<AmTime>(format.GetFramesCount()) * kAmSecond / static_cast<AmTime>(format.GetSampleRate());
+            const AmTime immediate = lengthMs * 0.2;
+
+            Channel low = amEngine->Play(forest, AmVector3{ 0.0f, 0.0f, 0.0f }, 0.5f);
+            Channel high;
+            const auto demote = [&]()
+            {
+                high = amEngine->Play(amEngine->GetSoundHandle("test_sound_06"), AmVector3{ 0.0f, 0.0f, 0.0f }, 1.0f);
+                AM_EXPECT(FramesUntil(
+                    [&]()
+                    {
+                        return !low.GetState()->IsReal();
+                    }));
+            };
+
+            AM_EXPECT(FramesUntil(
+                [&]()
+                {
+                    return low.GetPlaybackPosition() > 100.0;
+                }));
+
+            const bool startsVirtual = scheduled == eScheduled::GivenByPromotion || scheduled == eScheduled::WhileVirtual;
+            if (startsVirtual)
+                demote();
+
+            // From now on a stream needs several frames to fill.
+            RecordingState::Get().SetDelay(60);
+
+            const AmUInt64 landing = mixer.GetAudioClock() + 3 * outputRate;
+            AM_EXPECT(low.SetPlaybackPosition(lengthMs * 0.8, landing));
+
+            if (scheduled == eScheduled::Posted)
+            {
+                AM_EXPECT(FramesUntil(
+                    [&]()
+                    {
+                        return mixer.GetStreamDiagnosticsForTesting().swapPosted;
+                    },
+                    100));
+            }
+            else if (scheduled == eScheduled::GivenByPromotion)
+            {
+                high.Stop(0.0);
+                AM_EXPECT(FramesUntil(
+                    [&]()
+                    {
+                        return low.GetState()->IsReal();
+                    }));
+            }
+
+            AM_EXPECT(mixer.GetAudioClock() < landing);
+            AM_EXPECT(low.SetPlaybackPosition(immediate));
+            const AmUInt64 seek = mixer.GetAudioClock();
+            const auto expectPlace = [&]()
+            {
+                const AmTime elapsed = static_cast<AmTime>(mixer.GetAudioClock() - seek) * kAmSecond / static_cast<AmTime>(outputRate);
+                AM_EXPECT(std::abs(low.GetPlaybackPosition() - immediate - elapsed) < 500.0);
+            };
+
+            if (scheduled != eScheduled::WhileVirtual)
+                demote();
+
+            // Before the voice reports its end, after it, and past the clock of the scheduled seek.
+            AM_EXPECT(low.GetState()->IsVirtual());
+            expectPlace();
+            for (AmUInt32 i = 0; i < 10; ++i)
+                Frame();
+            expectPlace();
+
+            AM_EXPECT(FramesUntil(
+                [&]()
+                {
+                    return mixer.GetAudioClock() > landing + outputRate / 10;
+                }));
+            for (AmUInt32 i = 0; i < 5; ++i)
+                Frame();
+            AM_EXPECT(low.GetState()->IsVirtual());
+            expectPlace();
+
+            RecordingState::Get().SetDelay(0);
+            low.Stop(0.0);
+            high.Stop(0.0);
+            AM_EXPECT(FramesUntil(
+                []()
+                {
+                    return RecordingState::Get().AllClosed();
+                }));
+            for (AmUInt32 i = 0; i < 10; ++i)
+                Frame();
+        }
+    };
+
+    AM_REGISTER_TEST_DESKTOP_ONLY(mixer_streaming, engine_keeps_the_newest_seek_of_a_demoted_stream);
 } // namespace SparkyStudios::Audio::Amplitude::Tests

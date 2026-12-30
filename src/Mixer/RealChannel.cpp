@@ -215,6 +215,10 @@ namespace SparkyStudios::Audio::Amplitude
             _mixer->PostVoiceCommand(
                 _channelId, data.mixerLayerId, playOptions.commandKind, playOptions.commandFade, 0, playOptions.commandFrame);
 
+        data.seek.reset();
+        if (playOptions.seek && _mixer->SeekVoice(_channelId, data.mixerLayerId, playOptions.seek->position, playOptions.seek->clock))
+            data.seek = playOptions.seek;
+
         // A sound that starts on a channel already in separate mode gets its instance pipelines now.
         if (success)
             SyncCurrentInstancePipelines();
@@ -557,14 +561,14 @@ namespace SparkyStudios::Audio::Amplitude
             return false;
         }
 
-        const LayerData* layer = FindSingleLayer();
+        LayerData* layer = FindSingleLayer();
         if (layer == nullptr)
         {
             amLogWarning("Cannot seek real channel " AM_ID_CHAR_FMT ". Seeking is only supported on single-layer channels.", _channelId);
             return false;
         }
 
-        const LayerData& data = *layer;
+        LayerData& data = *layer;
         if (data.mixerLayerId == kAmInvalidObjectId || data.soundInstance == nullptr)
             return false;
 
@@ -572,11 +576,35 @@ namespace SparkyStudios::Audio::Amplitude
         if (soundData == nullptr || soundData->format.GetSampleRate() == 0)
             return false;
 
-        // The position can come from an asset. One that is not a number is the beginning, and a huge one does not fit in a cursor.
-        const AmTime frames = std::fmax(position, 0.0) * static_cast<AmTime>(soundData->format.GetSampleRate()) / kAmSecond;
-        const AmUInt64 cursor = static_cast<AmUInt64>(std::min(frames, static_cast<AmTime>(soundData->length)));
+        const AmUInt64 cursor = ToSourceFrame(position, soundData->format, soundData->length);
+        if (!_mixer->SeekVoice(_channelId, data.mixerLayerId, cursor, clock))
+            return false;
 
-        return _mixer->SeekVoice(_channelId, data.mixerLayerId, cursor, clock);
+        // A streamed voice only keeps its newest seek, and may wait for its stream. An in-memory one carries out all of them.
+        const AmUInt64 now = _mixer->GetAudioClock();
+        const bool scheduled = clock != kVoiceAsap && clock > now;
+        if (scheduled || data.isStream)
+            data.seek = { cursor, scheduled ? clock : now };
+
+        return true;
+    }
+
+    std::optional<ScheduledSeek> RealChannel::GetPendingSeek(const LayerData& data) const
+    {
+        if (!data.seek)
+            return std::nullopt;
+
+        // The frame the clock is at is not rendered yet.
+        const bool pending =
+            data.isStream ? _mixer->HasPendingStreamSeek(_channelId, data.mixerLayerId) : data.seek->clock >= _mixer->GetAudioClock();
+        return pending ? data.seek : std::nullopt;
+    }
+
+    AmUInt64 RealChannel::ToSourceFrame(AmTime position, const SoundFormat& format, AmUInt64 length)
+    {
+        // The position can come from an asset. One that is not a number is the beginning, and a huge one does not fit in a cursor.
+        const AmTime frames = std::fmax(position, 0.0) * static_cast<AmTime>(format.GetSampleRate()) / kAmSecond;
+        return static_cast<AmUInt64>(std::min(frames, static_cast<AmTime>(length)));
     }
 
     AmTime RealChannel::GetPlaybackPosition() const
@@ -898,6 +926,11 @@ namespace SparkyStudios::Audio::Amplitude
         }
 
         return single;
+    }
+
+    RealChannel::LayerData* RealChannel::FindSingleLayer()
+    {
+        return const_cast<LayerData*>(std::as_const(*this).FindSingleLayer());
     }
 
     AmUInt32 RealChannel::FindFreeLayer(AmUInt32 layerIndex) const

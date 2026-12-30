@@ -22,6 +22,7 @@
 
 #include <SparkyStudios/Audio/Amplitude/Core/Common.h>
 
+#include <Mixer/RealChannel.h>
 #include <Mixer/Voice/VirtualCursor.h>
 #include <Sound/Sound.h>
 
@@ -96,6 +97,9 @@ namespace SparkyStudios::Audio::Amplitude
 
         /// Passes left of a finite loop, counting the current one. Empty means the full count of the sound.
         std::optional<AmUInt32> passesLeft;
+
+        /// The seek the layer waits for. Its cursor goes on until then.
+        std::optional<ScheduledSeek> seek;
 
         /// The cursor of each instance of the channel, when they are rendered separately. Empty otherwise.
         std::unordered_map<AmChannelInstanceID, VirtualCursor> instances;
