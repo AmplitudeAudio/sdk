@@ -64,7 +64,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 AM_EXPECT_EQ(0.0f, PeakAfterPlay(isCollection, stopAndPause, 0, 30720));
 
                 CheckResumeAfterDemotion(isCollection);
-                CheckQuieterOneStops(isCollection);
+                CheckQuieterOneWaits(isCollection);
                 CheckStartWhilePaused(isCollection);
             }
         }
@@ -147,23 +147,40 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(PeakBetween(outcome, 27500, 33000) > 0.1f);
         }
 
-        /// One that is quieter than everything playing stops, once.
-        void CheckQuieterOneStops(bool isCollection)
+        /// One that is quieter than everything playing waits its turn, and is heard once there is a free real channel.
+        void CheckQuieterOneWaits(bool isCollection)
         {
             StopRecord stops;
+            Channel channel;
+            std::vector<Channel> others;
             const RenderOutcome outcome = Render(
                 kDefaultAssetsPath, StereoSettings(20480),
                 { { 800, "fill the pool",
-                    []()
+                    [&]()
                     {
-                        AM_UNUSED(FillRealChannels(0.02f));
+                        others = FillRealChannels(0.02f);
                     } },
-                  { 2400, "play", [&stops, isCollection]()
+                  { 2400, "play",
+                    [&]()
                     {
-                        PlayContainer(isCollection, 0.01f).On(eChannelEvent_Stop, &RecordStop, &stops);
+                        channel = PlayContainer(isCollection, 0.01f);
+                        channel.On(eChannelEvent_Stop, &RecordStop, &stops);
+                    } },
+                  { 8000, "stop the others",
+                    [&]()
+                    {
+                        AM_EXPECT_EQ(0, stops.count);
+                        AM_EXPECT(channel.GetState()->IsVirtual());
+                        AM_EXPECT_NOT(channel.GetState()->IsReal());
+                        for (const Channel& other : others)
+                            other.Stop(0.0);
+                    } },
+                  { 13600, "check", [&]()
+                    {
+                        AM_EXPECT_EQ(0, stops.count);
                     } } });
             AM_EXPECT(outcome.error.empty());
-            AM_EXPECT_EQ(1, stops.count);
+            AM_EXPECT(PeakBetween(outcome, 11000, 13500) > 0.001f);
         }
 
         /// A channel played while the engine is paused is virtual, and starts with the engine.

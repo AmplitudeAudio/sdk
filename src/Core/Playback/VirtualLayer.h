@@ -54,7 +54,7 @@ namespace SparkyStudios::Audio::Amplitude
         VirtualLayer& operator=(VirtualLayer&&) = default;
 
         /**
-         * @brief Creates the sound instance to play this layer with. The caller owns it.
+         * @brief Creates the sound instance to play this layer with, for the passes it has left. The caller owns it.
          */
         [[nodiscard]] SoundInstance* CreateInstance() const;
 
@@ -73,6 +73,10 @@ namespace SparkyStudios::Audio::Amplitude
 
         /// The mixer layer whose Released event may still refine the cursor.
         AmUInt32 releasedLayerId = kAmInvalidObjectId;
+
+        /// Whether the layer started virtual, and its channel did not compete for a real channel since: a voice that takes over
+        /// now is its actual start, whatever the clock did in between.
+        bool justStarted = false;
 
         /// Passes left of a finite loop, counting the current one. Empty means the full count of the sound.
         std::optional<AmUInt32> passesLeft;

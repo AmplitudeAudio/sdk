@@ -433,6 +433,9 @@ namespace SparkyStudios::Audio::Amplitude
 
         [[nodiscard]] AmUInt32 FindFreeLayer(AmUInt32 layerIndex = 0) const;
 
+        // Gets the only layer of the channel, not counting the ones on their way out next to it. Null when there are several.
+        [[nodiscard]] const LayerData* FindSingleLayer() const;
+
         void SyncCurrentInstancePipelines();
 
         AmChannelID _channelId;

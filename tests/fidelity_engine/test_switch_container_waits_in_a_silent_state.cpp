@@ -12,10 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include <memory>
 #include "EngineRenderUtils.h"
 #include "PureUnitTestCase.h"
 #include "TestRegistry.h"
+#include <memory>
 
 namespace SparkyStudios::Audio::Amplitude::Tests
 {
@@ -141,7 +141,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         }
     };
 
-    AM_TEST_CASE(PureUnitTestCase, fidelity_engine, silent_switch_container_stops_when_it_loses_its_channel)
+    AM_TEST_CASE(PureUnitTestCase, fidelity_engine, silent_switch_container_stays_virtual_when_it_loses_its_channel)
     {
     public:
         void Run() override
@@ -165,11 +165,12 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                     } },
                   { 14000, "check", [&]()
                     {
-                        AM_EXPECT_EQ(1, _stops.count);
-                        AM_EXPECT_NOT(_channel.Playing());
+                        AM_EXPECT_EQ(0, _stops.count);
+                        AM_EXPECT(_channel.Playing());
+                        AM_EXPECT(_channel.GetState()->IsVirtual());
+                        AM_EXPECT_NOT(_channel.GetState()->IsReal());
                     } } });
             AM_EXPECT(outcome.error.empty());
-            AM_EXPECT_EQ(1, _stops.count);
         }
 
     private:
@@ -179,5 +180,5 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
     AM_REGISTER_TEST(fidelity_engine, switch_container_waits_in_a_silent_state);
     AM_REGISTER_TEST(fidelity_engine, quick_switch_changes_leave_no_sound_behind);
-    AM_REGISTER_TEST(fidelity_engine, silent_switch_container_stops_when_it_loses_its_channel);
+    AM_REGISTER_TEST(fidelity_engine, silent_switch_container_stays_virtual_when_it_loses_its_channel);
 } // namespace SparkyStudios::Audio::Amplitude::Tests

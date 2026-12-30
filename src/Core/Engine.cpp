@@ -2930,8 +2930,6 @@ namespace SparkyStudios::Audio::Amplitude
 
                     freeChannel->Remove();
                     virtualFreeList->push_front(*freeChannel);
-
-                    state->Resume();
                 }
                 else
                 {
@@ -3068,6 +3066,9 @@ namespace SparkyStudios::Audio::Amplitude
         }
 
         UpdateRealChannels(&_state->playing_channel_list, &_state->real_channel_free_list, &_state->virtual_channel_free_list);
+
+        for (auto&& state : _state->playing_channel_list)
+            state.OnRealChannelsAssigned();
 
         for (AmSize i = 0; i < _state->running_events.size(); ++i)
         {

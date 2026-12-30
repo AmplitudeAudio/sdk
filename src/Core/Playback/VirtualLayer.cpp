@@ -35,6 +35,9 @@ namespace SparkyStudios::Audio::Amplitude
         auto* instance = ampoolnew(eMemoryPoolKind_Amplimix, SoundInstance, _sound, _settings, _effect);
         instance->_collection = _collection;
 
+        if (passesLeft)
+            instance->SetLoopCount(*passesLeft);
+
         return instance;
     }
 } // namespace SparkyStudios::Audio::Amplitude

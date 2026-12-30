@@ -495,6 +495,8 @@ namespace SparkyStudios::Audio::Amplitude
         AMPLIMIX_STORE(&lay->gain, options.gain);
         AMPLIMIX_STORE(&lay->pitch, options.pitch);
         AMPLIMIX_STORE(&lay->userPlaySpeed, options.speed);
+        AMPLIMIX_STORE(&lay->obstruction, options.obstruction);
+        AMPLIMIX_STORE(&lay->occlusion, options.occlusion);
 
         // Pre-warm the pool so the audio thread never allocates: the voice's render and the pipeline's output.
         const AmUInt16 sourceChannels = voice->GetChannelCount();
@@ -1736,8 +1738,11 @@ namespace SparkyStudios::Audio::Amplitude
         const bool playsAll = collection != nullptr && collection->GetDefinition()->play_mode() == CollectionPlayMode_PlayAll;
 
         // A layer on its way out (a switch change, a demotion) ends alone: the channel goes on without it.
+        // One that already stopped settled its events, possibly from its virtual layers.
         RealChannel& realChannel = channelState->GetRealChannel();
-        if (!stopping && (playsAll || channelState->GetSwitchContainer() != nullptr) && realChannel.IsLayerStopping(mixerLayerId))
+        if (realChannel.IsLayerStopping(mixerLayerId) &&
+            (channelState->Stopped() ||
+             (!stopping && (playsAll || channelState->GetSwitchContainer() != nullptr || realChannel.HasOtherLayer(mixerLayerId)))))
             return;
 
         if (!stopping && channelState->GetSwitchContainer() != nullptr && realChannel.HasOtherLayer(mixerLayerId))

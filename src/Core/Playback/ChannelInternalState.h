@@ -312,10 +312,13 @@ namespace SparkyStudios::Audio::Amplitude
         void Demote();
 
         /**
-         * @brief Restarts this channel on its (freshly assigned) real channel, where its virtual layers are; falls back
-         * to a full @c Play() for collections, switch containers, and sounds that were never anchored.
+         * @brief Restarts this channel on its (freshly assigned) real channel, where its virtual layers are. One that is
+         * not virtual yet plays from its beginning.
          *
-         * @return @c true on success.
+         * A virtual channel whose layers all ended meanwhile is not restarted: it fires End then Stop. One that waits for
+         * its switch goes on waiting.
+         *
+         * @return @c true on success, @c false when nothing plays and nothing is awaited.
          */
         bool Promote(AmTime fadeIn = kStealFade);
 
@@ -332,6 +335,12 @@ namespace SparkyStudios::Audio::Amplitude
          * @return @c false, leaving the layer as it was, when its file is not loaded or has no frames.
          */
         bool AnchorLayer(VirtualLayer& layer, AmUInt64 position, AmUInt64 clock);
+
+        /**
+         * @brief Called once the real channels of a frame are handed out: a channel left without one is virtual for good, and
+         * the layers it just started run from there.
+         */
+        void OnRealChannelsAssigned();
 
         /**
          * @brief Whether this channel keeps its place without a real channel. It can do so with no layer.
@@ -458,6 +467,22 @@ namespace SparkyStudios::Audio::Amplitude
          * @return A Doppler factor value for the given Listener.
          */
         [[nodiscard]] AmReal32 GetDopplerFactor(AmListenerID listener) const;
+
+        /**
+         * @brief Gets the obstruction level given to the voices of this channel.
+         */
+        [[nodiscard]] AM_INLINE AmReal32 GetObstruction() const
+        {
+            return _obstruction;
+        }
+
+        /**
+         * @brief Gets the occlusion level given to the voices of this channel.
+         */
+        [[nodiscard]] AM_INLINE AmReal32 GetOcclusion() const
+        {
+            return _occlusion;
+        }
 
         [[nodiscard]] AmReal32 GetRoomGain(AmRoomID room) const;
 
@@ -802,8 +827,35 @@ namespace SparkyStudios::Audio::Amplitude
         // Hands the scheduled command over to voices about to start: they were not there when the game gave it.
         void AttachScheduledCommand(RealChannelPlayOptions& options) const;
 
-        // Starts the voice of the virtual layer where its cursor is. The channel is not virtual anymore.
-        bool ResumeVirtualLayer(AmTime fadeIn);
+        // Selects the sound of a switch container item, and describes how to play it. Empty when it has none.
+        std::optional<VirtualLayer> BuildSwitchLayer(const SwitchContainerItem& item);
+
+        // Same, for all the items of a state. Empty when one of them has no sound.
+        std::vector<VirtualLayer> BuildSwitchLayers(const std::vector<SwitchContainerItem>& items);
+
+        // Selects the next sound of the collection, and describes how to play it. Empty when there is none.
+        std::optional<VirtualLayer> SelectCollectionLayer();
+
+        // Asks the scheduler of a collection for a sound this channel did not play yet.
+        SoundImpl* SelectSound(CollectionImpl& collection);
+
+        // Starts a voice for each layer, or none of them.
+        bool StartVoices(const std::vector<VirtualLayer>& layers, const std::vector<RealChannelPlayOptions>& options);
+
+        // Makes the channel virtual, with the given layers at their beginning. Fails when one of them cannot be anchored.
+        bool StartVirtual(std::vector<VirtualLayer> layers);
+
+        // Makes a virtual layer of everything the real channel plays. Fails, with no layer, when one cannot be anchored.
+        bool CaptureLayers();
+
+        // Starts the voices of the virtual layers where their cursors are. The channel is not virtual anymore.
+        bool ResumeVirtualLayers(AmTime fadeIn);
+
+        // Drops the virtual layers that ended at the given clock. Returns whether the channel ended with them.
+        bool DropEndedLayers(AmUInt64 clock);
+
+        // Settles a virtual channel whose layers all ended.
+        void EndVirtual();
 
         // Pauses a channel that has no real channel, by freezing its layers.
         void PauseVirtual();
@@ -885,7 +937,7 @@ namespace SparkyStudios::Audio::Amplitude
         // The channel was given to the game but has not started yet: cleared by Play() and by a stop.
         bool _startExpected;
 
-        // A collection or switch container started while virtual: it may still take a real channel before it stops.
+        // A container that could not keep its place while virtual: it may still take a real channel before it stops.
         bool _awaitsRealChannel = false;
 
         // TriggerOnNextFrame() events queued but not fired yet, the oldest first.

@@ -44,6 +44,7 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
         constexpr std::uint64_t kThirdSwitchStateId = 9211;
         constexpr std::uint64_t kEntryFadesSwitchContainerId = 9212;
         constexpr std::uint64_t kSharedSoundSwitchContainerId = 9213;
+        constexpr std::uint64_t kPlayOneCollectionId = 9214;
 
         bool WriteIfChanged(const std::filesystem::path& path, std::string_view content)
         {
@@ -214,8 +215,15 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
             return specs;
         }
 
-        std::string PlayAllCollectionJson(
-            std::uint64_t id, const char* name, const std::vector<std::uint64_t>& soundIds, double entryGain = 1.0, double entryPitch = 1.0)
+        std::string CollectionJson(
+            std::uint64_t id,
+            const char* name,
+            const std::vector<std::uint64_t>& soundIds,
+            double entryGain,
+            double entryPitch,
+            const char* playMode,
+            const std::string& scheduler,
+            const std::string& schedulerConfig)
         {
             const auto entry = [&](std::uint64_t sound)
             {
@@ -227,7 +235,7 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
             std::string entries;
             for (const std::uint64_t sound : soundIds)
             {
-                types += std::string(types.empty() ? "" : ",") + "\"Sequence\"";
+                types += (types.empty() ? "\"" : ",\"") + scheduler + "\"";
                 entries += (entries.empty() ? "" : ",") + entry(sound);
             }
 
@@ -235,9 +243,17 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
             json << "{\"id\":" << id << ",\"name\":\"" << name << "\",\"effect\":0,"
                  << "\"gain\":{\"kind\":\"Static\",\"value\":1},\"pitch\":{\"kind\":\"Static\",\"value\":1},"
                  << "\"bus\":1,\"priority\":{\"kind\":\"Static\",\"value\":1},\"spatialization\":0,\"attenuation\":0,\"scope\":0,"
-                 << "\"fader\":\"Linear\",\"sounds_type\":[" << types << "],\"sounds\":[" << entries << "],\"play_mode\":\"PlayAll\","
-                 << "\"scheduler\":{\"mode\":\"Sequence\",\"config_type\":\"Sequence\",\"config\":{\"end_behavior\":\"Restart\"}}}\n";
+                 << "\"fader\":\"Linear\",\"sounds_type\":[" << types << "],\"sounds\":[" << entries << "],\"play_mode\":\"" << playMode
+                 << "\","
+                 << "\"scheduler\":{\"mode\":\"" << scheduler << "\",\"config_type\":\"" << scheduler << "\",\"config\":" << schedulerConfig
+                 << "}}\n";
             return json.str();
+        }
+
+        std::string PlayAllCollectionJson(
+            std::uint64_t id, const char* name, const std::vector<std::uint64_t>& soundIds, double entryGain = 1.0, double entryPitch = 1.0)
+        {
+            return CollectionJson(id, name, soundIds, entryGain, entryPitch, "PlayAll", "Sequence", "{\"end_behavior\":\"Restart\"}");
         }
 
         std::string SwitchJson()
@@ -382,7 +398,7 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
              << "\"fidelity_layered.amswitchcontainer\",\"fidelity_collection.amswitchcontainer\","
              << "\"fidelity_entry_fades.amswitchcontainer\",\"fidelity_shared_sound.amswitchcontainer\"],"
              << "\"collections\":[\"fidelity_play_all.amcollection\",\"fidelity_play_all_broken.amcollection\","
-             << "\"fidelity_collection_entry.amcollection\"],"
+             << "\"fidelity_collection_entry.amcollection\",\"fidelity_play_one.amcollection\"],"
              << "\"events\":[],\"attenuators\":[],\"switches\":[\"fidelity.amswitch\"],"
              << "\"rtpc\":[\"fidelity_pitch.amrtpc\",\"fidelity_spread.amrtpc\"],\"effects\":[],\"sounds\":[";
 
@@ -436,6 +452,10 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
             PlayAllCollectionJson(kCollectionEntryId, kCollectionEntryName, { firstToneId }, kCollectionEntryGain, kCollectionEntryPitch);
         ok = WriteIfChanged(collections / "fidelity_collection_entry.json", collectionEntry) && ok;
         ok = WriteIfChanged(collections / "fidelity_play_all.json", playAll) && ok;
+        const std::string playOne = CollectionJson(
+            kPlayOneCollectionId, kPlayOneCollectionName, { firstToneId, firstToneId + 1 }, 1.0, 1.0, "PlayOne", "Random",
+            "{\"avoid_repeat\":true,\"repeat_count\":1}");
+        ok = WriteIfChanged(collections / "fidelity_play_one.json", playOne) && ok;
         ok = WriteIfChanged(collections / "fidelity_play_all_broken.json", playAllWithBrokenSound) && ok;
         ok = WriteIfChanged(switches / "fidelity.json", SwitchJson()) && ok;
 

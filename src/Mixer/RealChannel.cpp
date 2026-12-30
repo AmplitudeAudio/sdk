@@ -185,6 +185,8 @@ namespace SparkyStudios::Audio::Amplitude
         options.gain = WithEntryGain(sound, data.gain);
         options.pitch = WithEntryPitch(sound->GetSettings(), _pitch);
         options.speed = _playSpeed;
+        options.obstruction = _parentChannelState->GetObstruction();
+        options.occlusion = _parentChannelState->GetOcclusion();
         options.faderName = _parentChannelState->GetFaderName();
         options.fadeIn = playOptions.fadeIn;
         options.fadeInFaderName = playOptions.fadeInFader;
@@ -554,13 +556,14 @@ namespace SparkyStudios::Audio::Amplitude
             return false;
         }
 
-        if (_layers.size() != 1)
+        const LayerData* layer = FindSingleLayer();
+        if (layer == nullptr)
         {
             amLogWarning("Cannot seek real channel " AM_ID_CHAR_FMT ". Seeking is only supported on single-layer channels.", _channelId);
             return false;
         }
 
-        const auto& data = _layers.begin()->second;
+        const LayerData& data = *layer;
         if (data.mixerLayerId == kAmInvalidObjectId || data.soundInstance == nullptr)
             return false;
 
@@ -579,7 +582,8 @@ namespace SparkyStudios::Audio::Amplitude
     {
         AMPLITUDE_ASSERT(Valid());
 
-        if (_layers.size() != 1)
+        const LayerData* layer = FindSingleLayer();
+        if (layer == nullptr)
         {
             amLogWarning(
                 "Cannot query playback position for real channel " AM_ID_CHAR_FMT
@@ -588,7 +592,7 @@ namespace SparkyStudios::Audio::Amplitude
             return 0.0;
         }
 
-        const auto& data = _layers.begin()->second;
+        const LayerData& data = *layer;
         if (data.mixerLayerId == kAmInvalidObjectId || data.soundInstance == nullptr)
             return 0.0;
 
@@ -843,6 +847,26 @@ namespace SparkyStudios::Audio::Amplitude
             return;
 
         SyncInstancePipelines(snapshot.instances);
+    }
+
+    const RealChannel::LayerData* RealChannel::FindSingleLayer() const
+    {
+        if (_layers.size() == 1)
+            return &_layers.begin()->second;
+
+        const LayerData* single = nullptr;
+        for (const LayerData& data : _layers | std::views::values)
+        {
+            if (data.stopping)
+                continue;
+
+            if (single != nullptr)
+                return nullptr;
+
+            single = &data;
+        }
+
+        return single;
     }
 
     AmUInt32 RealChannel::FindFreeLayer(AmUInt32 layerIndex) const

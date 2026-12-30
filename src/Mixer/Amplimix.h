@@ -77,6 +77,8 @@ namespace SparkyStudios::Audio::Amplitude
         AmReal32 gain = 1.0f;
         AmReal32 pitch = 1.0f;
         AmReal32 speed = 1.0f;
+        AmReal32 obstruction = 0.0f;
+        AmReal32 occlusion = 0.0f;
         AmUInt64 startFrame = kVoiceAsap; ///< Audio-clock frame of the first sample.
         AmUInt64 startPosition = 0; ///< First source frame.
         AmUInt64 startPositionClock = kVoiceAsap; ///< Audio-clock frame at which startPosition would have been heard;

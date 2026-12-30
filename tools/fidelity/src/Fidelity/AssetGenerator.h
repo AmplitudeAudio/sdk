@@ -60,6 +60,9 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
     constexpr double kCollectionEntryGain = 0.25;
     constexpr double kCollectionEntryPitch = 2.0;
 
+    /// Engine name of a collection that plays one of the two tones, picked at random but never the last one it played.
+    constexpr const char* kPlayOneCollectionName = "fidelity.play_one";
+
     /// Engine name of the first tone played three times in a row.
     constexpr const char* kLoopedToneName = "fidelity.tone_looped";
 
