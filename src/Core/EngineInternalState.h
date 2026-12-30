@@ -405,6 +405,10 @@ namespace SparkyStudios::Audio::Amplitude
         bool paused,
         std::vector<OwedChannelEvent>& owedEvents);
 
+    // Give the free real channels, then the ones of less important sounds, to the virtual channels
+    // that need one. The list must be sorted by priority.
+    void UpdateRealChannels(PriorityList* priorityList, FreeList* realFreeList, FreeList* virtualFreeList);
+
     // Given a list of listeners and a location, find which listener is closest.
     // Additionally, return the square of the distance between the closest listener
     // and the location, as well as the given location translated into listener

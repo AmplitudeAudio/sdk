@@ -35,6 +35,16 @@ namespace SparkyStudios::Audio::Amplitude::Tests
     /// How far from its expected place a layer can be: a voice starts, and publishes its position, block by block.
     constexpr AmUInt64 kTolerance = 1600;
 
+    /// Distances of the attenuated sounds to the listener, which is at the origin.
+    constexpr AmReal32 kNear = 50.0f;
+    constexpr AmReal32 kFar = 500.0f;
+
+    /// Frames of the 997 Hz loops.
+    constexpr AmUInt64 kLoopFrames = 48000;
+
+    /// The virtual channels of the engine, besides the real ones.
+    constexpr int kVirtualChannelCount = 100;
+
     /// Several blocks are rendered between two frames of the game: what the engine only fixes on the next frame is heard.
     inline Fidelity::RenderSettings SmallBlocks(std::uint64_t duration)
     {
@@ -48,6 +58,20 @@ namespace SparkyStudios::Audio::Amplitude::Tests
     inline bool IsNear(AmUInt64 value, AmUInt64 expected)
     {
         return (value > expected ? value - expected : expected - value) < kTolerance;
+    }
+
+    inline AmVector3 At(AmReal32 distance)
+    {
+        return { 0.0f, distance, 0.0f };
+    }
+
+    inline std::vector<Channel> PlayMany(int count, AmReal32 gain)
+    {
+        std::vector<Channel> channels;
+        for (int i = 0; i < count; ++i)
+            channels.push_back(amEngine->Play(amEngine->GetSoundHandle(Fidelity::kPositionalSineName), At(1.0f), gain));
+
+        return channels;
     }
 
     inline Channel PlayCollection(const char* name, float gain = 0.5f)

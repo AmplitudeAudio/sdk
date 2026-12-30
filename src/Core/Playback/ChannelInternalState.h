@@ -243,6 +243,12 @@ namespace SparkyStudios::Audio::Amplitude
         // starts when it is resumed. Returns false only if the start failed.
         bool StartExpected();
 
+        // Whether StartExpected() has something to start: it was neither stopped nor paused since it was played.
+        [[nodiscard]] AM_INLINE bool IsStartExpected() const
+        {
+            return _startExpected && !Paused();
+        }
+
         // Check if this channel is currently playing on a real or virtual channel.
         [[nodiscard]] bool Playing() const;
 
@@ -378,6 +384,12 @@ namespace SparkyStudios::Audio::Amplitude
          * not start yet, has to be loaded. Selects no sound.
          */
         [[nodiscard]] bool CanVirtualize() const;
+
+        /**
+         * @brief Whether the clock reached the scheduled Stop or Pause of this channel, which the next frame carries out: it must
+         * not be given a real channel meanwhile.
+         */
+        [[nodiscard]] bool HasDueCommand() const;
 
         /**
          * @brief Makes this real channel virtual, and gives its real channel to a free virtual one.

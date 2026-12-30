@@ -110,9 +110,10 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
     constexpr EntryFade kLoopFadeOut{ 100.0, "EaseIn" };
 
     /// Engine names of positional objects with the same attenuation: a flat gain of 1 up to kAttenuationDistance, and 0 from there
-    /// on. A 997 Hz loop that ducks the "ducked" bus, a collection that plays one of two 997 Hz loops, and a switch container that
-    /// plays two of them together in its first state.
+    /// on. A 997 Hz loop that ducks the "ducked" bus, the same loop streamed, which ducks nothing, a collection that plays one of
+    /// two 997 Hz loops, and a switch container that plays two of them together in its first state.
     constexpr const char* kAttenuatedSoundName = "fidelity.attenuated";
+    constexpr const char* kStreamedAttenuatedSoundName = "fidelity.attenuated_stream";
     constexpr const char* kAttenuatedCollectionName = "fidelity.attenuated_collection";
     constexpr const char* kAttenuatedSwitchContainerName = "fidelity.attenuated_switch_container";
     constexpr double kAttenuationDistance = 100.0;

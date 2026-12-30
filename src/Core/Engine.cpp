@@ -1820,6 +1820,7 @@ namespace SparkyStudios::Audio::Amplitude
             return Add(listener->GetLocation(), Scale(Sub(location, listener->GetLocation()), distanceScale));
         };
 
+        const auto instancesLock = channel.LockInstances();
         if (!channel.IsInstancingEnabled() || channel.GetInstanceCount() == 0)
             return CalculateDistanceGain(object, listener, scaled(channel.GetLocation()), channel.GetEntity());
 
@@ -2931,6 +2932,16 @@ namespace SparkyStudios::Audio::Amplitude
         channel->SetOutOfRange(state->pipeline.AttenuatesEveryPath() && IsOutOfRange(*object, listener, *channel), delta);
     }
 
+    // Makes a real channel virtual, in exchange for a free virtual one.
+    static void GiveRealChannelBack(ChannelInternalState& channel, FreeList* realFreeList, FreeList* virtualFreeList)
+    {
+        ChannelInternalState* freeChannel = &virtualFreeList->front();
+        channel.Virtualize(freeChannel);
+
+        freeChannel->Remove();
+        realFreeList->push_front(*freeChannel);
+    }
+
     // Takes their real channel from the sounds that stayed out of range. They go on as virtual channels.
     static void CullOutOfRangeChannels(PriorityList* priorityList, FreeList* realFreeList, FreeList* virtualFreeList)
     {
@@ -2943,19 +2954,38 @@ namespace SparkyStudios::Audio::Amplitude
             if (!channel.ShouldCull() || !channel.CanVirtualize())
                 continue;
 
-            ChannelInternalState* freeChannel = &virtualFreeList->front();
-            channel.Virtualize(freeChannel);
-
-            freeChannel->Remove();
-            realFreeList->push_front(*freeChannel);
+            GiveRealChannelBack(channel, realFreeList, virtualFreeList);
         }
+    }
+
+    // Makes a sound that starts out of range virtual before it takes a voice.
+    static void CullBeforeStart(ChannelInternalState& channel, EngineInternalState& state)
+    {
+        if (!channel.IsStartExpected() || !state.pipeline.AttenuatesEveryPath())
+            return;
+
+        // The game may have moved everything since it played the sound. The listeners are updated later in the frame: what is
+        // found now must not stay in the cache.
+        const ListenerInternalState* listener = FindBestListener(state.listener_list, channel.GetLocation(), state.listener_fetch_mode);
+        if (!IsOutOfRange(*channel.GetPlayingObject(), listener, channel))
+            return;
+
+        if (channel.IsReal())
+        {
+            if (state.virtual_channel_free_list.empty() || !channel.CanVirtualize())
+                return;
+
+            GiveRealChannelBack(channel, &state.real_channel_free_list, &state.virtual_channel_free_list);
+        }
+
+        channel.SetOutOfRange(true, 0.0);
     }
 
     // If there are any free real channels, assign those to virtual channels that
     // need them. If the priority list has gaps (i.e. if there are real channels
     // that are lower priority than virtual channels) then move the lower priority
     // real channels to the higher priority virtual channels.
-    static void UpdateRealChannels(PriorityList* priorityList, FreeList* realFreeList, FreeList* virtualFreeList)
+    void UpdateRealChannels(PriorityList* priorityList, FreeList* realFreeList, FreeList* virtualFreeList)
     {
         auto reverseIterator = priorityList->rbegin();
         bool scanned = false; // no real channel is left below the current one
@@ -2964,9 +2994,9 @@ namespace SparkyStudios::Audio::Amplitude
             scanned = scanned || &*reverseIterator == &*state;
 
             // A channel the game paused while it was virtual stays virtual until it is resumed: it must not take a real
-            // channel from a sound that is audible. Neither must one that just ended, and only waits for its events to fire, nor
-            // one that is out of range.
-            if (!state->IsReal() && !state->Paused() && !state->Stopped() && !state->IsCulled())
+            // channel from a sound that is audible. Neither must one that just ended, and only waits for its events to fire, one
+            // that is out of range, nor one that is about to be stopped or paused.
+            if (!state->IsReal() && !state->Paused() && !state->Stopped() && !state->IsCulled() && !state->HasDueCommand())
             {
                 // First check if there are any free real channels.
                 if (!realFreeList->empty())
@@ -3372,7 +3402,11 @@ namespace SparkyStudios::Audio::Amplitude
         const auto start = [this, channel, stateId = channel->GetChannelStateId(), kind, name](AmTime)
         {
             // The channel may have been stopped and reused in between.
-            if (channel->GetChannelStateId() != stateId || channel->StartExpected())
+            if (channel->GetChannelStateId() != stateId)
+                return;
+
+            CullBeforeStart(*channel, *_state);
+            if (channel->StartExpected())
                 return;
 
             amLogError("Failed to play %s: %s.", kind, name.c_str());

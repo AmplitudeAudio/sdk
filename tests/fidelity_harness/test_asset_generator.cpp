@@ -77,7 +77,8 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(std::filesystem::exists(paths.project / "rtpc" / "fidelity_spread.json"));
 
             AM_EXPECT(bank.find("\"attenuators\":[\"fidelity.amattenuation\"]") != std::string::npos);
-            AM_EXPECT(bank.find("\"fidelity/attenuated.amsound\"") != std::string::npos);
+            for (const char* sound : { "attenuated", "attenuated_stream" })
+                AM_EXPECT(bank.find("\"fidelity/" + std::string(sound) + ".amsound\"") != std::string::npos);
             AM_EXPECT(std::filesystem::exists(paths.project / "attenuators" / "fidelity.json"));
 
             for (const ConfigVariant& variant : SurroundConfigVariants())

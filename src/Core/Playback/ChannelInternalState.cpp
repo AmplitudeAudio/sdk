@@ -221,7 +221,7 @@ namespace SparkyStudios::Audio::Amplitude
             return true;
 
         // The clock reached the scheduled command first: there is nothing to start.
-        if (_hasScheduledCommand && _engine->GetAudioClock() >= _scheduledCommandFrame)
+        if (HasDueCommand())
         {
             _hasScheduledCommand = false;
 
@@ -741,6 +741,11 @@ namespace SparkyStudios::Audio::Amplitude
             });
     }
 
+    bool ChannelInternalState::HasDueCommand() const
+    {
+        return _hasScheduledCommand && _engine->GetAudioClock() >= _scheduledCommandFrame;
+    }
+
     void ChannelInternalState::Virtualize(ChannelInternalState* freeVirtual)
     {
         AMPLITUDE_ASSERT(_realChannel.Valid());
@@ -854,7 +859,7 @@ namespace SparkyStudios::Audio::Amplitude
     bool ChannelInternalState::SeekVirtual(AmTime position, AmUInt64 clock)
     {
         // The clock reached all of this since the last UpdateState(): the seek is for what plays now.
-        const AmUInt64 now = _engine->GetMixer()->GetAudioClock();
+        const AmUInt64 now = GetVirtualClock();
         BeginVirtual();
         LandSeeks(now);
         AdvanceVirtualLayers(_virtualPaused ? kFrozenClock : now);
@@ -1120,7 +1125,7 @@ namespace SparkyStudios::Audio::Amplitude
         // The switch may have changed, and the clock reached the start or the end of a layer, since the last UpdateState().
         BeginVirtual();
         FollowSwitch();
-        const AmUInt64 now = _engine->GetMixer()->GetAudioClock();
+        const AmUInt64 now = GetVirtualClock();
         LandSeeks(now);
         AdvanceVirtualLayers(now);
         if (DropEndedLayers(now))
@@ -1447,7 +1452,7 @@ namespace SparkyStudios::Audio::Amplitude
             _motion.Update(_location, deltaTime);
 
         // StartExpected() settles the command of a channel about to start.
-        if (_hasScheduledCommand && _engine->GetAudioClock() >= _scheduledCommandFrame && (!_startExpected || Paused()))
+        if (HasDueCommand() && !IsStartExpected())
             ActivateScheduledCommand();
 
         // Skip paused and stopped channels
@@ -2168,7 +2173,7 @@ namespace SparkyStudios::Audio::Amplitude
     bool ChannelInternalState::PrepareNextSound(AmUInt32 endedMixerLayerId)
     {
         // The sound may end inside the fade of a scheduled command, before the frame update noticed the clock got there.
-        if (_hasScheduledCommand && _engine->GetAudioClock() >= _scheduledCommandFrame)
+        if (HasDueCommand())
             ActivateScheduledCommand();
 
         const bool pausing = _channelState == eChannelPlaybackState_FadingOut && _targetFadeOutState == eChannelPlaybackState_Paused;

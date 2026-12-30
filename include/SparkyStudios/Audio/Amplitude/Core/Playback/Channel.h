@@ -80,12 +80,15 @@ namespace SparkyStudios::Audio::Amplitude
     enum eChannelEvent : AmUInt8
     {
         /**
-         * @brief The playback of the channel has started. Fires once per play, even while the sound has no real channel.
+         * @brief The playback of the channel has started.
+         *
+         * Fires once per play, when the sound starts, even if it has no real channel then (because it is out of range, for
+         * example). It does not fire again when the sound gets a real channel.
          */
         eChannelEvent_Begin = 0,
 
         /**
-         * @brief The playback of the channel has ended.
+         * @brief The playback of the channel has ended. Fires even while the sound has no real channel.
          */
         eChannelEvent_End = 1,
 
@@ -106,6 +109,8 @@ namespace SparkyStudios::Audio::Amplitude
 
         /**
          * @brief The playback of the channel has looped.
+         *
+         * Does not fire while the sound has no real channel.
          */
         eChannelEvent_Loop = 5
     };
@@ -270,8 +275,8 @@ namespace SparkyStudios::Audio::Amplitude
         /**
          * @brief Gets this channel's current playback position.
          *
-         * A channel without a real channel keeps advancing. The position is 0 for a channel that plays several sounds at once, or
-         * uses @c eChannelInstanceMode_Separate.
+         * A channel without a real channel, because its sound is out of range for example, keeps advancing. The position is 0
+         * for a channel that plays several sounds at once, or uses @c eChannelInstanceMode_Separate.
          *
          * @return The current playback position in milliseconds.
          */

@@ -553,6 +553,8 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
         ok = WriteIfChanged(containers / "fidelity_on_play.json", onPlayContainer) && ok;
 
         const std::string attenuatedSound = PositionalSineJson(streamedToneId + 3, kAttenuatedSoundName, false, 2, kAttenuationId);
+        const std::string streamedAttenuatedSound =
+            PositionalSineJson(streamedToneId + 4, kStreamedAttenuatedSoundName, true, 1, kAttenuationId);
         const std::string attenuatedCollection = CollectionJson(
             kAttenuatedCollectionId, kAttenuatedCollectionName, { loopSoundId, otherLoopId }, 1.0, 1.0, "PlayOne", "Random",
             "{\"avoid_repeat\":true,\"repeat_count\":1}", true);
@@ -560,9 +562,10 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
             kAttenuatedSwitchContainerId, kAttenuatedSwitchContainerName, { { loopSoundId }, { otherLoopId } }, "UpdateOnChange", true);
         ok = WriteIfChanged(attenuators / "fidelity.json", AttenuationJson()) && ok;
         ok = WriteIfChanged(sounds / "attenuated.json", attenuatedSound) && ok;
+        ok = WriteIfChanged(sounds / "attenuated_stream.json", streamedAttenuatedSound) && ok;
         ok = WriteIfChanged(collections / "fidelity_attenuated.json", attenuatedCollection) && ok;
         ok = WriteIfChanged(containers / "fidelity_attenuated.json", attenuatedContainer) && ok;
-        bank << ",\"fidelity/attenuated.amsound\"";
+        bank << ",\"fidelity/attenuated.amsound\",\"fidelity/attenuated_stream.amsound\"";
 
         bank << ",\"fidelity/glide.amsound\",\"fidelity/positional_sine.amsound\",\"fidelity/spread_sweep.amsound\","
              << "\"fidelity/hrtf_noise.amsound\"]}\n";

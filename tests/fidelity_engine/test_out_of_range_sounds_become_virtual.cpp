@@ -31,34 +31,13 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
     namespace
     {
-        /// Distances to the listener, which is at the origin.
-        constexpr AmReal32 kNear = 50.0f;
-        constexpr AmReal32 kFar = 500.0f;
-
-        /// Frames of the 997 Hz loops.
-        constexpr AmUInt64 kLoopFrames = 48000;
-
         /// When the sounds are moved away, and when they are surely virtual: the engine waits 30 frames.
         constexpr std::uint64_t kLeaves = 5 * kFrame;
         constexpr std::uint64_t kCulled = 41 * kFrame;
 
-        AmVector3 At(AmReal32 distance)
+        Channel PlayAttenuated(AmReal32 gain = 1.0f, const char* sound = kAttenuatedSoundName)
         {
-            return { 0.0f, distance, 0.0f };
-        }
-
-        Channel PlayAttenuated(AmReal32 gain = 1.0f)
-        {
-            return amEngine->Play(amEngine->GetSoundHandle(kAttenuatedSoundName), At(kNear), gain);
-        }
-
-        std::vector<Channel> PlayMany(int count, AmReal32 gain)
-        {
-            std::vector<Channel> channels;
-            for (int i = 0; i < count; ++i)
-                channels.push_back(amEngine->Play(amEngine->GetSoundHandle(kPositionalSineName), At(1.0f), gain));
-
-            return channels;
+            return amEngine->Play(amEngine->GetSoundHandle(sound), At(kNear), gain);
         }
 
         /// The same action on each frame of the game, from one sample to another.
@@ -131,14 +110,26 @@ namespace SparkyStudios::Audio::Amplitude::Tests
     public:
         void Run() override
         {
+            // The streams of these renders are filled as they are read: a streamed sound does not come back later than another.
+            const AmUInt64 inMemory = Check(kAttenuatedSoundName);
+            const AmUInt64 streamed = Check(kStreamedAttenuatedSoundName);
+            AM_EXPECT(inMemory > 0);
+            AM_EXPECT_EQ(inMemory, streamed);
+        }
+
+    private:
+        /// Returns the source frame the voice is at in the end.
+        AmUInt64 Check(const char* sound)
+        {
             Channel channel;
+            AmUInt64 frame = 0;
             AmUInt64 start = 0;
             const RenderOutcome outcome = Render(
                 kDefaultAssetsPath, SmallBlocks(56 * kFrame),
                 { { kFrame, "play",
                     [&]()
                     {
-                        channel = PlayAttenuated();
+                        channel = PlayAttenuated(1.0f, sound);
                         start = amEngine->GetAudioClock();
                     } },
                   { kLeaves, "leave",
@@ -164,9 +155,12 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                         const std::vector<AmUInt64> frames = VoiceFrames(channel);
                         AM_EXPECT_EQ(static_cast<std::size_t>(1), frames.size());
                         if (frames.size() == 1)
-                            AM_EXPECT(IsNear(frames[0], amEngine->GetAudioClock() - start));
+                            frame = frames[0];
+
+                        AM_EXPECT(IsNear(frame, amEngine->GetAudioClock() - start));
                     } } });
             AM_EXPECT(outcome.error.empty());
+            return frame;
         }
     };
 
@@ -375,9 +369,6 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                     } } });
             AM_EXPECT(outcome.error.empty());
         }
-
-        /// The virtual channels of the engine, besides the real ones.
-        static constexpr int kVirtualChannelCount = 100;
     };
 
     AM_REGISTER_TEST(fidelity_engine, paused_fading_and_full_virtual_pool_stay_real);
@@ -537,13 +528,20 @@ namespace SparkyStudios::Audio::Amplitude::Tests
     public:
         void Run() override
         {
+            Check(kAttenuatedSoundName);
+            Check(kStreamedAttenuatedSoundName);
+        }
+
+    private:
+        void Check(const char* sound)
+        {
             Channel channel;
             const RenderOutcome outcome = Render(
                 kDefaultAssetsPath, SmallBlocks(kCulled + 15 * kFrame),
                 { { kFrame, "play",
                     [&]()
                     {
-                        channel = PlayAttenuated();
+                        channel = PlayAttenuated(1.0f, sound);
                     } },
                   { kLeaves, "leave",
                     [&]()
