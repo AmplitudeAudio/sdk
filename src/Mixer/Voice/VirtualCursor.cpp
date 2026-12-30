@@ -75,6 +75,32 @@ namespace SparkyStudios::Audio::Amplitude
         return _endUnwrapped != kUnbounded && Advanced(clock) >= _endUnwrapped;
     }
 
+    AmUInt64 VirtualCursor::EndClock() const
+    {
+        const AmUInt64 target = _loop ? _endUnwrapped : _end;
+        if (!_anchored || target == kUnbounded)
+            return kUnbounded;
+
+        if (_position >= target)
+            return 0;
+
+        const AmUInt64 distance = target - _position;
+        const AmReal64 estimate = std::ceil(static_cast<AmReal64>(distance) / _rate);
+
+        // Past 2^53 frames a double no longer counts single frames; such an end is never reached in practice.
+        if (estimate >= 9007199254740992.0)
+            return kUnbounded;
+
+        // The division may be off by a frame from the multiplication done in Advanced(), which is what HasEnded() uses.
+        AmUInt64 elapsed = static_cast<AmUInt64>(estimate);
+        while (elapsed > 0 && Advanced(_clock + elapsed - 1) >= target)
+            --elapsed;
+        while (Advanced(_clock + elapsed) < target)
+            ++elapsed;
+
+        return _clock + elapsed;
+    }
+
     AmUInt32 VirtualCursor::LoopsRemainingAt(AmUInt64 clock) const
     {
         if (!_loop || _endUnwrapped == kUnbounded)
