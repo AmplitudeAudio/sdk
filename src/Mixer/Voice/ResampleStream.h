@@ -128,6 +128,14 @@ namespace SparkyStudios::Audio::Amplitude
         [[nodiscard]] AmUInt64 GetSourcePosition(const SourceReader& reader) const;
 
         /**
+         * @brief Returns how many times the source wrapped since the last @c Seek(), up to @c GetSourcePosition(): the
+         * wraps the reader made ahead of that position are not counted.
+         *
+         * @param[in] reader The source reader this stream has been pulling from.
+         */
+        [[nodiscard]] AmUInt64 GetPassesDone(const SourceReader& reader) const;
+
+        /**
          * @brief Checks whether the filter tail after the source end has been fully flushed.
          *
          * @return @c true once the stream has finished producing meaningful output.
@@ -203,6 +211,7 @@ namespace SparkyStudios::Audio::Amplitude
         AudioBuffer _fifo;
         AudioBuffer _scratch;
         AmUInt64 _fifoCount = 0;
+        AmUInt64 _wraps = 0; ///< Loop seams read since the last reset, whether or not they are heard yet.
         AmUInt64 _inputConsumed = 0;
         AmUInt64 _primedInput = 0;
         AmUInt64 _endInput = 0;

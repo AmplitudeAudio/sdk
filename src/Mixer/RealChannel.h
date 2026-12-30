@@ -17,6 +17,8 @@
 #ifndef _AM_IMPLEMENTATION_MIXER_REAL_CHANNEL_H
 #define _AM_IMPLEMENTATION_MIXER_REAL_CHANNEL_H
 
+#include <memory>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -34,6 +36,7 @@ namespace SparkyStudios::Audio::Amplitude
     class SoundInstance;
 
     struct EngineInternalState;
+    struct VoiceStreamSlot;
     class ChannelInternalState;
 
     class AmplimixImpl;
@@ -48,6 +51,15 @@ namespace SparkyStudios::Audio::Amplitude
      * @param[in] pitch The pitch of the channel.
      */
     [[nodiscard]] AmReal32 WithEntryPitch(const SoundInstanceSettings& settings, AmReal32 pitch);
+
+    /**
+     * @brief Where a separate-mode instance starts in a layer.
+     */
+    struct InstanceStart
+    {
+        AmUInt64 position = 0; ///< First source frame heard.
+        AmUInt32 loopCount = 0; ///< Passes to play, counting the first one. 0 loops forever. Ignored by a sound that does not loop.
+    };
 
     /**
      * @brief Options taken by @c RealChannel::Play for a layer.
@@ -65,6 +77,7 @@ namespace SparkyStudios::Audio::Amplitude
         eVoiceCommandKind commandKind = eVoiceCommandKind::Stop; ///< Stop or Pause, given to the voice for commandFrame.
         AmUInt64 commandFrame = kVoiceAsap; ///< Audio-clock frame of the command; kVoiceAsap when there is none.
         AmTime commandFade = 0.0; ///< Milliseconds.
+        std::unordered_map<AmChannelInstanceID, InstanceStart> instanceStarts; ///< The other instances start at the beginning.
     };
 
     /**
@@ -421,7 +434,8 @@ namespace SparkyStudios::Audio::Amplitude
             AmChannelID startedChannelId = kAmInvalidObjectId; ///< The channel id the voice was started with (it outlives a steal).
             bool instanceTableInstalled = false; ///< The mixer layer has an instance pipeline table (game-side mirror).
             std::vector<AmChannelInstanceID> attachedInstanceIds; ///< Instance IDs with an attached pipeline (game-side mirror).
-            std::vector<AmChannelInstanceID> attachedStreamIds; ///< Instance IDs with an attached stream (game-side mirror).
+            std::unordered_map<AmChannelInstanceID, std::shared_ptr<const VoiceStreamSlot>>
+                attachedStreams; ///< Of the instances (game-side mirror).
             AmUInt64 requestedStartFrame = kVoiceAsap; ///< Audio-clock frame the start was scheduled at.
             bool paused = false; ///< Last transport command was a pause (game-side mirror).
             bool stopping = false; ///< A stop was posted; waiting for Finished.
@@ -429,6 +443,13 @@ namespace SparkyStudios::Audio::Amplitude
             bool isLoop = false; ///< Whether this layer should loop
             AmReal32 gain = 1.0f; ///< Per-layer gain value (defaults to unity)
             SoundInstance* soundInstance = nullptr; ///< The sound instance playing on this layer
+            std::unordered_map<AmChannelInstanceID, InstanceStart> instanceStarts; ///< The ones that do not start at the beginning.
+
+            /// Where an instance starts, or started, in this layer.
+            [[nodiscard]] InstanceStart GetInstanceStart(AmChannelInstanceID id) const;
+
+            /// Where an instance is in this layer, with the passes it has left: where it starts, until it is rendered.
+            [[nodiscard]] InstanceStart GetInstancePlace(AmChannelInstanceID id) const;
         };
 
         [[nodiscard]] AmUInt32 FindFreeLayer(AmUInt32 layerIndex = 0) const;

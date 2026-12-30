@@ -17,6 +17,7 @@
 #include <SparkyStudios/Audio/Amplitude/Amplitude.h>
 
 #include <Core/EngineInternalState.h>
+#include <Core/Playback/ChannelInstanceInternalState.h>
 #include <Core/Playback/ChannelInternalState.h>
 #include <Sound/Sound.h>
 
@@ -188,4 +189,79 @@ namespace SparkyStudios::Audio::Amplitude::Tests
     };
 
     AM_REGISTER_TEST_DESKTOP_ONLY(mixer_streaming, engine_stops_stolen_channel_before_it_begins);
+
+    // Each separate instance of a streamed sound resumes on a stream planned at its own cursor.
+    AM_TEST_CASE(SingleChannelStreamingTestCase, mixer_streaming, engine_resumes_each_virtual_streamed_instance)
+    {
+    public:
+        void Run() override
+        {
+            auto& mixer = amEngine->GetState()->mixer;
+            auto* forest = static_cast<SoundImpl*>(amEngine->GetSoundHandle("AMB_Forest"));
+            const AmReal64 rate = static_cast<AmReal64>(forest->GetFormat().GetSampleRate()) /
+                static_cast<AmReal64>(mixer.GetDeviceDescription().mRequestedOutputSampleRate);
+
+            Channel low = amEngine->Play(forest, AmVector3{ 0.0f, 0.0f, 0.0f }, 0.5f);
+            low.EnableInstancing(eChannelInstanceMode_Separate);
+            const ChannelInstance a = low.AddInstance({ 0.0f, 0.0f, 0.0f });
+
+            const auto frameOf = [&](const ChannelInstance& instance)
+            {
+                low.GetState()->PublishInstanceSnapshot();
+                return static_cast<AmReal64>(instance.GetState()->GetCursor());
+            };
+
+            AM_EXPECT(FramesUntil(
+                [&]()
+                {
+                    return frameOf(a) > 24000.0;
+                }));
+
+            const ChannelInstance b = low.AddInstance({ 0.0f, 0.0f, 0.0f });
+            AM_EXPECT(FramesUntil(
+                [&]()
+                {
+                    return frameOf(b) > 4000.0;
+                }));
+
+            const AmReal64 frameA = frameOf(a);
+            const AmReal64 frameB = frameOf(b);
+            const AmUInt64 clock = mixer.GetAudioClock();
+            AM_EXPECT(frameA > frameB + 16000.0);
+
+            Channel high = amEngine->Play(amEngine->GetSoundHandle("test_sound_06"), AmVector3{ 0.0f, 0.0f, 0.0f }, 1.0f);
+            AM_EXPECT(FramesUntil(
+                [&]()
+                {
+                    return !low.GetState()->IsReal();
+                }));
+            for (AmUInt32 i = 0; i < 60; ++i)
+                Frame();
+
+            AM_EXPECT(low.GetState()->IsVirtual());
+            high.Stop(0.0);
+            AM_EXPECT(FramesUntil(
+                [&]()
+                {
+                    return low.GetState()->IsReal();
+                }));
+            for (AmUInt32 i = 0; i < 20; ++i)
+                Frame();
+
+            // The margin is the polling skew of this test, and the prefill of the new streams.
+            const AmReal64 elapsed = static_cast<AmReal64>(mixer.GetAudioClock() - clock) * rate;
+            AM_EXPECT(elapsed > 40000.0);
+            AM_EXPECT(std::abs(frameOf(a) - frameA - elapsed) < 12000.0);
+            AM_EXPECT(std::abs(frameOf(b) - frameB - elapsed) < 12000.0);
+
+            low.Stop(0.0);
+            AM_EXPECT(FramesUntil(
+                []()
+                {
+                    return RecordingState::Get().AllClosed();
+                }));
+        }
+    };
+
+    AM_REGISTER_TEST_DESKTOP_ONLY(mixer_streaming, engine_resumes_each_virtual_streamed_instance);
 } // namespace SparkyStudios::Audio::Amplitude::Tests

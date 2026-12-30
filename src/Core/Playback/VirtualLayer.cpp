@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <algorithm>
+#include <ranges>
 #include <utility>
 
 #include <SparkyStudios/Audio/Amplitude/Amplitude.h>
@@ -39,5 +41,35 @@ namespace SparkyStudios::Audio::Amplitude
             instance->SetLoopCount(*passesLeft);
 
         return instance;
+    }
+
+    bool VirtualLayer::HasEnded(AmUInt64 clock) const
+    {
+        if (instances.empty())
+            return cursor.HasEnded(clock);
+
+        return std::ranges::all_of(
+            instances | std::views::values,
+            [clock](const VirtualCursor& instance)
+            {
+                return instance.HasEnded(clock);
+            });
+    }
+
+    AmUInt64 VirtualLayer::EndClock() const
+    {
+        const auto endOf = [](const VirtualCursor& cursor)
+        {
+            return AM_MAX(cursor.EndClock(), cursor.GetAnchorClock());
+        };
+
+        if (instances.empty())
+            return endOf(cursor);
+
+        AmUInt64 end = 0;
+        for (const VirtualCursor& instance : instances | std::views::values)
+            end = AM_MAX(end, endOf(instance));
+
+        return end;
     }
 } // namespace SparkyStudios::Audio::Amplitude

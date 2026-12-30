@@ -1136,43 +1136,34 @@ namespace SparkyStudios::Audio::Amplitude
         ReleaseLayer(id, layer);
     }
 
-    bool AmplimixImpl::AttachInstanceStream(AmUInt32 id, AmUInt32 layer, AmChannelInstanceID instanceId, AmUInt64 cursor)
+    std::shared_ptr<const VoiceStreamSlot> AmplimixImpl::AttachInstanceStream(
+        AmUInt32 id, AmUInt32 layer, AmChannelInstanceID instanceId, AmUInt64 cursor, AmUInt32 loopCount)
     {
         if (!PinLayer(id, layer))
-            return false;
+            return nullptr;
 
         auto* lay = GetLayer(layer);
 
         // A streamed layer gives the instance a stream (and decoder) of its own.
         if (lay->streaming != nullptr)
         {
-            const bool attached = AttachStreamedInstance(lay, id, instanceId, cursor);
+            const std::shared_ptr<const VoiceStreamSlot> attached = AttachStreamedInstance(lay, id, instanceId, cursor, loopCount);
             UnpinLayer(layer);
             return attached;
         }
 
         auto stream = ampoolshared(eMemoryPoolKind_Amplimix, VoiceStreamSlot);
-        const bool ready = lay->voice != nullptr && lay->voice->InitializeSlot(*stream, lay->start);
+        const bool ready = lay->voice != nullptr && lay->voice->InitializeSlot(*stream, cursor, loopCount);
         UnpinLayer(layer);
 
         if (!ready)
-            return false;
+            return nullptr;
 
         PushCommand(
             { [lay, id, instanceId, stream]() -> bool
               {
                   if (!IsLiveForCommand(lay, id) || lay->instanceStreams == nullptr)
                       return true;
-
-                  // Start where the instance is: its cursor lives on the audio thread.
-                  for (const auto& data : lay->instanceData)
-                  {
-                      if (data.instanceId != instanceId)
-                          continue;
-
-                      stream->reader.Seek(data.cursor);
-                      break;
-                  }
 
                   // Discard the filter's group delay, so the instance lines up with the primary path.
                   lay->voice->PrimeStream(*stream);
@@ -1181,15 +1172,16 @@ namespace SparkyStudios::Audio::Amplitude
                   return true;
               } });
 
-        return true;
+        return stream;
     }
 
-    bool AmplimixImpl::AttachStreamedInstance(AmplimixLayerImpl* lay, AmUInt32 id, AmChannelInstanceID instanceId, AmUInt64 cursor)
+    std::shared_ptr<const VoiceStreamSlot> AmplimixImpl::AttachStreamedInstance(
+        AmplimixLayerImpl* lay, AmUInt32 id, AmChannelInstanceID instanceId, AmUInt64 cursor, AmUInt32 loopCount)
     {
         std::lock_guard streamLock(_streamMutex);
 
         if (lay->releaseRequested || lay->stopRequested || lay->voice == nullptr || lay->snd == nullptr || lay->snd->sound == nullptr)
-            return false;
+            return nullptr;
 
         // Recorded already (attached or waiting for its prefill): never a second decoder for the same instance.
         const auto known = std::ranges::find(
@@ -1199,17 +1191,18 @@ namespace SparkyStudios::Audio::Amplitude
                 return entry.instanceId;
             });
         if (known != lay->instanceEntries.end())
-            return true;
+            return known->slot;
 
         auto opener = lay->snd->sound->MakeStreamDecoderOpener();
         if (!opener)
-            return false;
+            return nullptr;
 
         // The ring is planned at the instance's own cursor, with the resampler's preroll before it. The reader counts the
         // wraps from its own start, so the plan holds all of them: an instance never seeks, it only wraps inside its ring.
         const AmUInt64 target = lay->end > lay->start ? std::clamp(cursor, lay->start, lay->end - 1) : lay->start;
         AmUInt64 preroll = 0;
-        const StreamPlan plan = PlanStream(lay->start, lay->end, lay->streamLoop, lay->streamWraps, target, lay->prerollFrames, preroll);
+        const StreamPlan plan =
+            PlanStream(lay->start, lay->end, lay->streamLoop, StreamWraps(lay->streamLoop, loopCount), target, lay->prerollFrames, preroll);
 
         const SoundFormat& format = lay->snd->format;
         StreamSource* source = lay->streaming->CreateDeferred(
@@ -1218,17 +1211,17 @@ namespace SparkyStudios::Audio::Amplitude
 
         // Bound to the instance's own stream: never the voice's current one, which swaps and is retired.
         auto slot = ampoolshared(eMemoryPoolKind_Amplimix, VoiceStreamSlot);
-        if (!lay->voice->InitializeSlot(*slot, target, source))
+        if (!lay->voice->InitializeSlot(*slot, target, loopCount, source))
         {
             lay->streaming->Retire(source); // nothing else knows this source yet
-            return false;
+            return nullptr;
         }
 
         lay->instanceSources.push_back(source);
 
         AmplimixLayerImpl::PendingInstanceAttach attach;
         attach.instanceId = instanceId;
-        attach.slot = std::move(slot);
+        attach.slot = slot;
         attach.source = source;
         attach.cursor = target;
         attach.probe = std::make_shared<AmplimixLayerImpl::InstanceSlipProbe>();
@@ -1246,7 +1239,7 @@ namespace SparkyStudios::Audio::Amplitude
         else
             lay->pendingAttaches.push_back(std::move(attach));
 
-        return true;
+        return slot;
     }
 
     void AmplimixImpl::PushInstanceAttach(AmplimixLayerImpl* lay, AmUInt32 id, const AmplimixLayerImpl::PendingInstanceAttach& attach)
@@ -1936,6 +1929,8 @@ namespace SparkyStudios::Audio::Amplitude
             MixLayerInstanceWithGain(layer->_mixGain, outputChannels, gain, *out->buffer, *buffer, offset, frames);
 
             data.cursor = slot->stream.IsFinished() ? layer->end : slot->stream.GetSourcePosition(slot->reader);
+            slot->place.Store(
+                data.cursor, slot->stream.IsFinished() ? InstancePlace::kMaxPasses : slot->stream.GetPassesDone(slot->reader));
             if (report.finished)
                 lastFinish = AM_MAX(lastFinish, report.finishedFrame);
             else

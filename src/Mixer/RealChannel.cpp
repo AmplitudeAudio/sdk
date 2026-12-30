@@ -160,7 +160,7 @@ namespace SparkyStudios::Audio::Amplitude
         // A (re)used layer starts without per-instance pipelines.
         data.instanceTableInstalled = false;
         data.attachedInstanceIds.clear();
-        data.attachedStreamIds.clear();
+        data.attachedStreams.clear();
 
         data.soundInstance = sound;
         data.soundInstance->SetChannel(this);
@@ -194,6 +194,7 @@ namespace SparkyStudios::Audio::Amplitude
         options.startPositionClock = playOptions.startPositionClock;
         options.startFrame = playOptions.startFrame;
         data.requestedStartFrame = playOptions.startFrame;
+        data.instanceStarts = playOptions.instanceStarts;
 
         data.mixerLayerId = _mixer->StartVoice(static_cast<SoundData*>(sound->GetUserData()), options, _channelId, 0);
         data.startedChannelId = _channelId;
@@ -703,9 +704,9 @@ namespace SparkyStudios::Audio::Amplitude
                 it = data.attachedInstanceIds.erase(it);
             }
 
-            for (auto it = data.attachedStreamIds.begin(); it != data.attachedStreamIds.end();)
+            for (auto it = data.attachedStreams.begin(); it != data.attachedStreams.end();)
             {
-                const AmChannelInstanceID id = *it;
+                const AmChannelInstanceID id = it->first;
                 const bool alive = std::ranges::any_of(
                     instances,
                     [id](const ChannelInstanceData& instance)
@@ -720,7 +721,7 @@ namespace SparkyStudios::Audio::Amplitude
                 }
 
                 AM_UNUSED(_mixer->DetachInstanceStream(_channelId, data.mixerLayerId, id));
-                it = data.attachedStreamIds.erase(it);
+                it = data.attachedStreams.erase(it);
             }
 
             if (instances.empty())
@@ -735,11 +736,13 @@ namespace SparkyStudios::Audio::Amplitude
             // Every instance renders through its own stream, so it keeps its own cursor and resampler phase.
             for (const auto& instance : instances)
             {
-                if (std::ranges::find(data.attachedStreamIds, instance.instanceId) != data.attachedStreamIds.end())
+                if (data.attachedStreams.contains(instance.instanceId))
                     continue;
 
-                if (_mixer->AttachInstanceStream(_channelId, data.mixerLayerId, instance.instanceId, instance.cursor))
-                    data.attachedStreamIds.push_back(instance.instanceId);
+                // Not the cursor of the snapshot: that one may come from another sound of the channel.
+                const auto [position, loopCount] = data.GetInstanceStart(instance.instanceId);
+                if (auto stream = _mixer->AttachInstanceStream(_channelId, data.mixerLayerId, instance.instanceId, position, loopCount))
+                    data.attachedStreams.emplace(instance.instanceId, std::move(stream));
             }
 
             // Per-instance pipelines are capped; instances beyond the cap share the layer pipeline.
@@ -847,6 +850,34 @@ namespace SparkyStudios::Audio::Amplitude
             return;
 
         SyncInstancePipelines(snapshot.instances);
+    }
+
+    InstanceStart RealChannel::LayerData::GetInstanceStart(AmChannelInstanceID id) const
+    {
+        if (const auto it = instanceStarts.find(id); it != instanceStarts.end())
+            return it->second;
+
+        return { 0, soundInstance->GetSoundImpl()->GetLoopCount() };
+    }
+
+    InstanceStart RealChannel::LayerData::GetInstancePlace(AmChannelInstanceID id) const
+    {
+        InstanceStart place = GetInstanceStart(id);
+
+        const auto stream = attachedStreams.find(id);
+        if (stream == attachedStreams.end())
+            return place;
+
+        if (const auto rendered = stream->second->place.Load())
+        {
+            place.position = rendered->position;
+
+            // 0 loops forever. Otherwise the current pass is always left, even over.
+            if (place.loopCount != 0)
+                place.loopCount = place.loopCount > rendered->passesDone ? place.loopCount - rendered->passesDone : 1;
+        }
+
+        return place;
     }
 
     const RealChannel::LayerData* RealChannel::FindSingleLayer() const

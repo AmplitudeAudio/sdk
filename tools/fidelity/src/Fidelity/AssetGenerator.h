@@ -60,6 +60,12 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
     constexpr double kCollectionEntryGain = 0.25;
     constexpr double kCollectionEntryPitch = 2.0;
 
+    /// Same collection, with the two tones streamed.
+    constexpr const char* kStreamedPlayAllCollectionName = "fidelity.play_all_streamed";
+
+    /// Engine name of kPositionalSineName, streamed.
+    constexpr const char* kStreamedPositionalSineName = "fidelity.positional_sine_stream";
+
     /// Engine name of a collection that plays one of the two tones, picked at random but never the last one it played.
     constexpr const char* kPlayOneCollectionName = "fidelity.play_one";
 

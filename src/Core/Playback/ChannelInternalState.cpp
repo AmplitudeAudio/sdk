@@ -39,6 +39,9 @@ namespace SparkyStudios::Audio::Amplitude
 {
     static std::atomic<AmUInt64> gChannelInstanceGeneration{ 1 };
 
+    /// The clock to read a cursor that does not advance at: before its anchor, it is where it was anchored.
+    static constexpr AmUInt64 kFrozenClock = 0;
+
     /// The time constant of the Doppler factors, in milliseconds.
     static constexpr AmTime kDopplerSmoothingTime = 100.0;
 
@@ -357,7 +360,7 @@ namespace SparkyStudios::Audio::Amplitude
         // Same as a demoted paused channel: the layers are frozen here until the game resumes them.
         const AmUInt64 now = _engine->GetMixer()->GetAudioClock();
         for (VirtualLayer& layer : _virtualLayers)
-            ReanchorLayer(layer, now, now);
+            ReanchorLayer(layer, now);
 
         _virtualPaused = true;
         _channelState = eChannelPlaybackState_Paused;
@@ -666,6 +669,16 @@ namespace SparkyStudios::Audio::Amplitude
 
     bool ChannelInternalState::AnchorLayer(VirtualLayer& layer, AmUInt64 position, AmUInt64 clock)
     {
+        if (!AnchorCursor(layer, layer.cursor, position, clock, layer.passesLeft))
+            return false;
+
+        layer.releasedLayerId = kAmInvalidObjectId;
+        return true;
+    }
+
+    bool ChannelInternalState::AnchorCursor(
+        const VirtualLayer& layer, VirtualCursor& cursor, AmUInt64 position, AmUInt64 clock, std::optional<AmUInt32> passesLeft) const
+    {
         const SoundImpl* sound = layer.GetSound();
 
         // Its file may still be loading.
@@ -683,20 +696,92 @@ namespace SparkyStudios::Audio::Amplitude
 
         // 0 loops forever. A finite loop always has the pass the position falls in left.
         AmUInt32 passes = sound->GetLoopCount();
-        if (passes != 0 && layer.passesLeft)
-            passes = AM_MAX(*layer.passesLeft, 1U);
+        if (passes != 0 && passesLeft)
+            passes = AM_MAX(*passesLeft, 1U);
 
-        layer.cursor.Anchor(position, clock, rate, 0, format.GetFramesCount(), sound->IsLoop(), passes);
-        layer.releasedLayerId = kAmInvalidObjectId;
+        cursor.Anchor(position, clock, rate, 0, format.GetFramesCount(), sound->IsLoop(), passes);
         return true;
     }
 
-    void ChannelInternalState::ReanchorLayer(VirtualLayer& layer, AmUInt64 heardClock, AmUInt64 clock)
+    void ChannelInternalState::MoveAnchor(VirtualLayer& layer, AmUInt64 heardClock, AmUInt64 clock)
     {
         if (layer.GetSound()->GetLoopCount() != 0)
             layer.passesLeft = layer.cursor.LoopsRemainingAt(heardClock);
 
         AM_UNUSED(AnchorLayer(layer, layer.cursor.PositionAt(heardClock), clock));
+    }
+
+    void ChannelInternalState::ReanchorLayer(VirtualLayer& layer, AmUInt64 clock)
+    {
+        const AmUInt64 heardClock = _virtualPaused ? kFrozenClock : clock;
+        for (VirtualCursor& cursor : layer.instances | std::views::values)
+            AM_UNUSED(AnchorCursor(layer, cursor, cursor.PositionAt(heardClock), clock, cursor.LoopsRemainingAt(heardClock)));
+
+        MoveAnchor(layer, layer.instances.empty() ? heardClock : kFrozenClock, clock);
+    }
+
+    bool ChannelInternalState::PlaysInstances() const
+    {
+        return _instancingEnabled && _instancingMode == eChannelInstanceMode_Separate && !_instancesMap.empty();
+    }
+
+    void ChannelInternalState::AnchorInstances(VirtualLayer& layer, AmUInt64 clock)
+    {
+        const std::lock_guard<std::recursive_mutex> lock(_instanceSnapshotState.mutex);
+
+        // Over already, and dropped on the next update: an instance does not bring it back.
+        const AmUInt64 heardClock = _virtualPaused ? kFrozenClock : clock;
+        if (!layer.justStarted && layer.HasEnded(heardClock))
+            return;
+
+        const bool wasInstanced = !layer.instances.empty();
+        std::erase_if(
+            layer.instances,
+            [this](const auto& entry)
+            {
+                return !PlaysInstances() || !_instancesMap.contains(entry.first);
+            });
+
+        const AmUInt64 layerClock = layer.cursor.GetAnchorClock();
+        if (PlaysInstances())
+            for (const AmChannelInstanceID id : _instancesMap | std::views::keys)
+                if (const auto [it, added] = layer.instances.try_emplace(id); added)
+                    AM_UNUSED(AnchorCursor(layer, it->second, 0, AM_MAX(clock, layerClock)));
+
+        // The sound of the channel stops where it is, or goes on from there.
+        if (!wasInstanced && !layer.instances.empty())
+            MoveAnchor(layer, heardClock, layerClock);
+        else if (wasInstanced && layer.instances.empty())
+            MoveAnchor(layer, kFrozenClock, AM_MAX(clock, layerClock));
+    }
+
+    void ChannelInternalState::UpdateVirtualInstances()
+    {
+        if (_virtualLayers.empty())
+            return;
+
+        const AmUInt64 now = _engine->GetMixer()->GetAudioClock();
+        for (VirtualLayer& layer : _virtualLayers)
+            AnchorInstances(layer, now);
+    }
+
+    void ChannelInternalState::RestoreInstanceCursors(const VirtualLayer& layer, AmUInt64 clock)
+    {
+        const std::lock_guard<std::recursive_mutex> lock(_instanceSnapshotState.mutex);
+
+        for (const auto& [id, cursor] : layer.instances)
+            if (const auto it = _instancesMap.find(id); it != _instancesMap.end())
+                it->second->SetCursor(cursor.PositionAt(clock));
+
+        if (_instanceSnapshotState.cursors == nullptr)
+            return;
+
+        for (AmSize i = 0; i < kAmMaxChannelInstances; ++i)
+        {
+            ChannelInstanceCursorSlot& slot = _instanceSnapshotState.cursors[i];
+            if (const auto it = layer.instances.find(slot.id.load(std::memory_order_acquire)); it != layer.instances.end())
+                slot.cursor.store(it->second.PositionAt(clock), std::memory_order_release);
+        }
     }
 
     void ChannelInternalState::ClearVirtualLayers()
@@ -718,6 +803,8 @@ namespace SparkyStudios::Audio::Amplitude
 
     bool ChannelInternalState::CaptureLayers()
     {
+        const std::lock_guard<std::recursive_mutex> lock(_instanceSnapshotState.mutex);
+
         for (const RealChannel::LayerData& data : _realChannel._layers | std::views::values)
         {
             // On its way out, or left from before the last promotion: not what the channel plays.
@@ -740,6 +827,15 @@ namespace SparkyStudios::Audio::Amplitude
             {
                 ClearVirtualLayers();
                 return false;
+            }
+
+            if (PlaysInstances())
+            {
+                for (const AmChannelInstanceID id : _instancesMap | std::views::keys)
+                {
+                    const InstanceStart place = data.GetInstancePlace(id);
+                    AM_UNUSED(AnchorCursor(layer, layer.instances[id], place.position, clock, place.loopCount));
+                }
             }
 
             layer.releasedLayerId = data.mixerLayerId;
@@ -776,7 +872,7 @@ namespace SparkyStudios::Audio::Amplitude
         const AmUInt64 now = _engine->GetMixer()->GetAudioClock();
         for (VirtualLayer& layer : _virtualLayers)
         {
-            ReanchorLayer(layer, layer.cursor.GetAnchorClock(), now);
+            ReanchorLayer(layer, now);
             layer.fadeIn = fadeIn; // For the voice it gets if it is promoted meanwhile.
         }
 
@@ -828,7 +924,22 @@ namespace SparkyStudios::Audio::Amplitude
             const AmUInt64 anchorClock = layer.cursor.GetAnchorClock();
 
             RealChannelPlayOptions& layerOptions = options.emplace_back();
-            layerOptions.startPosition = layer.cursor.PositionAt(now);
+            const AmUInt64 instanceClock = layer.justStarted ? kFrozenClock : now;
+            for (const auto& [id, cursor] : layer.instances)
+            {
+                // 0 loops forever. One that is over still needs a pass, to end on its last frame.
+                AmUInt32 passes = cursor.LoopsRemainingAt(instanceClock);
+                if (layer.GetSound()->GetLoopCount() != 0)
+                    passes = AM_MAX(passes, 1U);
+
+                layerOptions.instanceStarts[id] = { cursor.PositionAt(instanceClock), passes };
+            }
+
+            RestoreInstanceCursors(layer, instanceClock);
+
+            // With separate instances, the sound of the channel waits where it is.
+            const AmUInt64 heardClock = layer.instances.empty() ? now : kFrozenClock;
+            layerOptions.startPosition = layer.cursor.PositionAt(heardClock);
             if (layer.justStarted && anchorClock <= now)
             {
                 // Its actual start: nothing to catch up with, and no fade but the one of the game.
@@ -859,8 +970,11 @@ namespace SparkyStudios::Audio::Amplitude
 
             // A finite loop count keeps counting down while virtual: resume with the passes left now, not the full count.
             if (layer.GetSound()->IsLoop() && layer.GetSound()->GetLoopCount() != 0)
-                layer.passesLeft = AM_MAX(layer.cursor.LoopsRemainingAt(now), 1U);
+                layer.passesLeft = AM_MAX(layer.cursor.LoopsRemainingAt(heardClock), 1U);
         }
+
+        if (PlaysInstances())
+            PublishInstanceSnapshot();
 
         // Without any layer, the switch container still waits for its switch, on a real channel now.
         std::vector<VirtualLayer> layers = std::exchange(_virtualLayers, {});
@@ -880,6 +994,7 @@ namespace SparkyStudios::Audio::Amplitude
 
         options.startPosition = 0;
         options.startPositionClock = kVoiceAsap;
+        options.instanceStarts.clear();
 
         std::optional<VirtualLayer> next = SelectNextLayer(failed.GetSound());
         while (next)
@@ -939,6 +1054,7 @@ namespace SparkyStudios::Audio::Amplitude
 
             layer.justStarted = true;
             layer.fadeIn = _startFadeIn;
+            AnchorInstances(layer, clock);
         }
 
         // Without any layer, the channel has not started yet.
@@ -969,12 +1085,10 @@ namespace SparkyStudios::Audio::Amplitude
             return;
 
         // Several sounds may elapse at once. Without a next one, the last layer is left as it is: ended.
-        while (!_virtualLayers.empty() && !_virtualLayers.front().justStarted && _virtualLayers.front().cursor.HasEnded(clock))
+        while (!_virtualLayers.empty() && !_virtualLayers.front().justStarted && _virtualLayers.front().HasEnded(clock))
         {
             VirtualLayer& layer = _virtualLayers.front();
-
-            // A cursor anchored on its end, like one that was paused there, has no end clock of its own.
-            const AmUInt64 endClock = AM_MAX(layer.cursor.EndClock(), layer.cursor.GetAnchorClock());
+            const AmUInt64 endClock = layer.EndClock();
 
             // A sound that cannot keep its place does not take the rest of the collection with it.
             std::optional<VirtualLayer> next = SelectNextLayer(layer.GetSound());
@@ -985,6 +1099,7 @@ namespace SparkyStudios::Audio::Amplitude
                 return;
 
             layer = std::move(*next);
+            AnchorInstances(layer, endClock);
         }
     }
 
@@ -994,7 +1109,7 @@ namespace SparkyStudios::Audio::Amplitude
             _virtualLayers,
             [clock](const VirtualLayer& layer)
             {
-                return !layer.justStarted && layer.cursor.HasEnded(clock);
+                return !layer.justStarted && layer.HasEnded(clock);
             });
 
         return _virtualLayers.empty() && !WaitsForSwitch();
@@ -1889,6 +2004,8 @@ namespace SparkyStudios::Audio::Amplitude
 
     void ChannelInternalState::DisableInstancing()
     {
+        BeginVirtual(); // Before the lock: it queues an event on the engine.
+
         const std::lock_guard<std::recursive_mutex> lock(_instanceSnapshotState.mutex);
 
         if (!_instancingEnabled)
@@ -1922,6 +2039,7 @@ namespace SparkyStudios::Audio::Amplitude
         }
 
         _instancesMap.clear();
+        UpdateVirtualInstances();
     }
 
     ChannelInstanceInternalState* ChannelInternalState::AddInstance(const AmVector3& location)
@@ -1962,6 +2080,7 @@ namespace SparkyStudios::Audio::Amplitude
 
         _instances.push_back(*instance);
         _instancesMap[instance->GetId()] = instance;
+        UpdateVirtualInstances();
 
         PublishInstanceSnapshot();
 
@@ -1970,6 +2089,8 @@ namespace SparkyStudios::Audio::Amplitude
 
     void ChannelInternalState::RemoveInstance(AmChannelInstanceID instanceId)
     {
+        BeginVirtual(); // Before the lock: it queues an event on the engine.
+
         const std::lock_guard<std::recursive_mutex> lock(_instanceSnapshotState.mutex);
 
         auto it = _instancesMap.find(instanceId);
@@ -1979,6 +2100,7 @@ namespace SparkyStudios::Audio::Amplitude
         ChannelInstanceInternalState* instance = it->second;
         instance->instance_node.remove();
         _instancesMap.erase(it);
+        UpdateVirtualInstances();
 
         instance->Invalidate();
         _spareInstances.emplace_back(instance);
@@ -1988,6 +2110,8 @@ namespace SparkyStudios::Audio::Amplitude
 
     void ChannelInternalState::ClearInstances()
     {
+        BeginVirtual(); // Before the lock: it queues an event on the engine.
+
         const std::lock_guard<std::recursive_mutex> lock(_instanceSnapshotState.mutex);
 
         DestroyInstances();

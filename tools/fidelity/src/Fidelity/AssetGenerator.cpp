@@ -46,6 +46,7 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
         constexpr std::uint64_t kSharedSoundSwitchContainerId = 9213;
         constexpr std::uint64_t kPlayOneCollectionId = 9214;
         constexpr std::uint64_t kOnPlaySwitchContainerId = 9215;
+        constexpr std::uint64_t kStreamedPlayAllCollectionId = 9216;
 
         bool WriteIfChanged(const std::filesystem::path& path, std::string_view content)
         {
@@ -157,13 +158,14 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
         }
 
         /// The 997 Hz loop, positional, no attenuation: the pan scenarios place it with a channel location.
-        std::string PositionalSineJson(std::uint64_t id)
+        std::string PositionalSineJson(std::uint64_t id, bool streamed = false)
         {
             std::ostringstream json;
-            json << "{\"id\":" << id << ",\"name\":\"" << kPositionalSineName << "\",\"effect\":0,"
+            json << "{\"id\":" << id << ",\"name\":\"" << (streamed ? kStreamedPositionalSineName : kPositionalSineName)
+                 << "\",\"effect\":0,"
                  << "\"gain\":{\"kind\":\"Static\",\"value\":1},\"pitch\":{\"kind\":\"Static\",\"value\":1},"
                  << "\"bus\":1,\"priority\":{\"kind\":\"Static\",\"value\":1},\"spatialization\":1,\"attenuation\":0,\"scope\":0,"
-                 << "\"fader\":\"Linear\",\"stream\":false,\"loop\":{\"enabled\":true,\"loop_count\":0},"
+                 << "\"fader\":\"Linear\",\"stream\":" << (streamed ? "true" : "false") << ",\"loop\":{\"enabled\":true,\"loop_count\":0},"
                  << "\"near_field_gain\":{\"kind\":\"Static\",\"value\":0},\"path\":\"fidelity/loop_sine_48000.wav\"}\n";
             return json.str();
         }
@@ -404,7 +406,8 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
              << "\"fidelity_entry_fades.amswitchcontainer\",\"fidelity_shared_sound.amswitchcontainer\","
              << "\"fidelity_on_play.amswitchcontainer\"],"
              << "\"collections\":[\"fidelity_play_all.amcollection\",\"fidelity_play_all_broken.amcollection\","
-             << "\"fidelity_collection_entry.amcollection\",\"fidelity_play_one.amcollection\"],"
+             << "\"fidelity_collection_entry.amcollection\",\"fidelity_play_one.amcollection\","
+             << "\"fidelity_play_all_streamed.amcollection\"],"
              << "\"events\":[],\"attenuators\":[],\"switches\":[\"fidelity.amswitch\"],"
              << "\"rtpc\":[\"fidelity_pitch.amrtpc\",\"fidelity_spread.amrtpc\"],\"effects\":[],\"sounds\":[";
 
@@ -450,6 +453,21 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
                 WriteIfChanged(sounds / (spec.name + ".json"), SoundJson(firstToneId + i, spec, false, i < 2 ? 2 + i : 1, loopCount)) && ok;
             bank << ",\"fidelity/" << spec.name << ".amsound\"";
         }
+
+        const std::uint64_t streamedToneId = firstToneId + ToneSpecs().size();
+        for (std::size_t i = 0; i < 2; ++i)
+        {
+            const StimulusSpec& spec = ToneSpecs()[i];
+            ok = WriteIfChanged(sounds / (spec.name + "_stream.json"), SoundJson(streamedToneId + i, spec, true)) && ok;
+            bank << ",\"fidelity/" << spec.name << "_stream.amsound\"";
+        }
+
+        ok = WriteIfChanged(sounds / "positional_sine_stream.json", PositionalSineJson(streamedToneId + 2, true)) && ok;
+        bank << ",\"fidelity/positional_sine_stream.amsound\"";
+
+        const std::string playAllStreamed =
+            PlayAllCollectionJson(kStreamedPlayAllCollectionId, kStreamedPlayAllCollectionName, { streamedToneId, streamedToneId + 1 });
+        ok = WriteIfChanged(collections / "fidelity_play_all_streamed.json", playAllStreamed) && ok;
 
         const std::string playAll = PlayAllCollectionJson(kPlayAllCollectionId, kPlayAllCollectionName, { firstToneId, firstToneId + 1 });
         const std::string playAllWithBrokenSound = PlayAllCollectionJson(

@@ -83,6 +83,11 @@ namespace SparkyStudios::Audio::Amplitude
 
     bool Voice::InitializeSlot(VoiceStreamSlot& slot, AmUInt64 position, StreamSource* stream) const
     {
+        return InitializeSlot(slot, position, _settings.loopCount, stream);
+    }
+
+    bool Voice::InitializeSlot(VoiceStreamSlot& slot, AmUInt64 position, AmUInt32 loopCount, StreamSource* stream) const
+    {
         // A streamed source always carries a bound stream: never the stand-in the voice was created over, and never a
         // stream the voice has swapped away from (settings are not updated by swaps): read the voice's current stream.
         VoiceSource source = _settings.source;
@@ -97,7 +102,7 @@ namespace SparkyStudios::Audio::Amplitude
 
         AMPLITUDE_ASSERT(!source.IsStreamed() || source.stream != nullptr);
 
-        slot.reader.Initialize(source, _settings.regionStart, _settings.regionEnd, _settings.loop, _settings.loopCount);
+        slot.reader.Initialize(source, _settings.regionStart, _settings.regionEnd, _settings.loop, loopCount);
         if (!slot.stream.Initialize(
                 _settings.resamplerName, _settings.source.sampleRate, _settings.outputRate, _settings.source.channels,
                 _settings.maxBlockFrames))

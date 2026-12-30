@@ -503,11 +503,14 @@ namespace SparkyStudios::Audio::Amplitude
          * @param id The channel id owning the layer.
          * @param layer The layer.
          * @param instanceId The instance to attach.
-         * @param cursor The instance's last published cursor, in source frames.
+         * @param cursor The source frame the instance starts at.
+         * @param loopCount The passes it plays, counting the first one. 0 loops forever. Ignored by a voice that does not loop.
          *
-         * @return @c false if the layer is not playing for @p id or the stream could not be created.
+         * @return The stream, whose place the caller can read, or null if the layer is not playing for @p id or the stream could
+         * not be created. To let go of once the instance is detached: until then, its source is not retired.
          */
-        bool AttachInstanceStream(AmUInt32 id, AmUInt32 layer, AmChannelInstanceID instanceId, AmUInt64 cursor = 0);
+        std::shared_ptr<const VoiceStreamSlot> AttachInstanceStream(
+            AmUInt32 id, AmUInt32 layer, AmChannelInstanceID instanceId, AmUInt64 cursor, AmUInt32 loopCount);
 
         /**
          * @brief Removes the voice stream of a separate-mode instance; it is released after the mix (game thread).
@@ -691,7 +694,8 @@ namespace SparkyStudios::Audio::Amplitude
         [[nodiscard]] AmUInt64 GetStreamCapacityFloor(AmUInt32 sampleRate) const;
         void DrainVoiceCommands();
         void UpdateStreams();
-        bool AttachStreamedInstance(AmplimixLayerImpl* layer, AmUInt32 id, AmChannelInstanceID instanceId, AmUInt64 cursor);
+        std::shared_ptr<const VoiceStreamSlot> AttachStreamedInstance(
+            AmplimixLayerImpl* layer, AmUInt32 id, AmChannelInstanceID instanceId, AmUInt64 cursor, AmUInt32 loopCount);
         void PushInstanceAttach(AmplimixLayerImpl* layer, AmUInt32 id, const AmplimixLayerImpl::PendingInstanceAttach& attach);
         void PushActivation(AmplimixLayerImpl* layer);
 

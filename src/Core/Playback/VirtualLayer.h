@@ -58,6 +58,18 @@ namespace SparkyStudios::Audio::Amplitude
          */
         [[nodiscard]] SoundInstance* CreateInstance() const;
 
+        /**
+         * @brief Checks whether the layer reached its end by @p clock. With separate instances, all of them have to.
+         */
+        [[nodiscard]] bool HasEnded(AmUInt64 clock) const;
+
+        /**
+         * @brief Gets the audio-clock frame at which HasEnded() becomes true, or VirtualCursor::kUnbounded if it never does.
+         *
+         * A cursor anchored on its end, like one that was paused there, ends at its anchor.
+         */
+        [[nodiscard]] AmUInt64 EndClock() const;
+
         [[nodiscard]] SoundImpl* GetSound() const
         {
             return _sound;
@@ -68,7 +80,8 @@ namespace SparkyStudios::Audio::Amplitude
             return _settings;
         }
 
-        /// Where the layer would be if it was still rendered.
+        /// Where the layer would be if it was still rendered. It holds its anchor position as long as there are separate
+        /// instances: the voice does not play its own stream then. Its anchor clock stays the start of the layer.
         VirtualCursor cursor;
 
         /// The mixer layer whose Released event may still refine the cursor.
@@ -84,7 +97,7 @@ namespace SparkyStudios::Audio::Amplitude
         /// Passes left of a finite loop, counting the current one. Empty means the full count of the sound.
         std::optional<AmUInt32> passesLeft;
 
-        /// The cursor of each instance of the channel. Only used when they are rendered separately.
+        /// The cursor of each instance of the channel, when they are rendered separately. Empty otherwise.
         std::unordered_map<AmChannelInstanceID, VirtualCursor> instances;
 
     private:

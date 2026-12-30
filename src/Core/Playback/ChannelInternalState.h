@@ -890,8 +890,34 @@ namespace SparkyStudios::Audio::Amplitude
         // Pauses a channel that has no real channel, by freezing its layers.
         void PauseVirtual();
 
-        // Anchors a virtual layer again at the given clock, with the passes it had left at another one.
-        void ReanchorLayer(VirtualLayer& layer, AmUInt64 heardClock, AmUInt64 clock);
+        // Anchors a virtual layer and its instances at the given clock, where they are now. Cursors that are frozen, because the
+        // channel is paused, did not move since their anchor.
+        void ReanchorLayer(VirtualLayer& layer, AmUInt64 clock);
+
+        // Anchors the cursor of a virtual layer at a clock, on the place it had at another one.
+        void MoveAnchor(VirtualLayer& layer, AmUInt64 heardClock, AmUInt64 clock);
+
+        // Anchors a cursor on the sound of a layer. Without a count, a finite loop has all its passes left.
+        bool AnchorCursor(
+            const VirtualLayer& layer,
+            VirtualCursor& cursor,
+            AmUInt64 position,
+            AmUInt64 clock,
+            std::optional<AmUInt32> passesLeft = std::nullopt) const;
+
+        // Whether instances are played separately, each at its own place, instead of the sound of the channel.
+        [[nodiscard]] bool PlaysInstances() const;
+
+        // Gives a virtual layer a cursor for each separate instance of the channel, and for these only. The ones that had none
+        // start at the given clock, or with the layer if that is later. The layer goes on from its own place without any.
+        void AnchorInstances(VirtualLayer& layer, AmUInt64 clock);
+
+        // Same, for all the virtual layers, once instances were added or removed.
+        void UpdateVirtualInstances();
+
+        // Gives the separate instances the place they have in a virtual layer at the given clock, as if its voice had already
+        // rendered them. To call before publishing, which reads these cursors. With several layers, the last one wins.
+        void RestoreInstanceCursors(const VirtualLayer& layer, AmUInt64 clock);
 
         // Consumes what the game asked for the first start of the channel.
         RealChannelPlayOptions TakeStartOptions();
