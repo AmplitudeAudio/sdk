@@ -1679,7 +1679,7 @@ namespace SparkyStudios::Audio::Amplitude
 
                 // Set when a stop reached the layer before it was activated.
                 if (!layer->suppressBegin.load(std::memory_order_acquire))
-                    channelState->Trigger(eChannelEvent_Begin);
+                    channelState->TriggerBegin();
             }
             break;
 

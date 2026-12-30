@@ -73,6 +73,7 @@ namespace SparkyStudios::Audio::Amplitude
         _scheduledStartFrame = kVoiceAsap;
         _stopEventPending = false;
         _stopFired = false;
+        _begun = false;
         _startExpected = false;
         _awaitsRealChannel = false;
         _startFadeIn = 0.0;
@@ -351,6 +352,8 @@ namespace SparkyStudios::Audio::Amplitude
         if (Paused() || Stopped() || !IsAlive() || !_virtual)
             return;
 
+        BeginVirtual();
+
         // Same as a demoted paused channel: the layers are frozen here until the game resumes them.
         const AmUInt64 now = _engine->GetMixer()->GetAudioClock();
         for (VirtualLayer& layer : _virtualLayers)
@@ -549,13 +552,15 @@ namespace SparkyStudios::Audio::Amplitude
         if (!_hasScheduledCommand)
             return;
 
-        _hasScheduledCommand = false;
-
         if (Stopped())
+        {
+            _hasScheduledCommand = false;
             return;
+        }
 
         // A channel that lost its real channel since the command was scheduled has nothing rendering to fade, and the
-        // voice that carried the command is gone: resolve the command here.
+        // voice that carried the command is gone: resolve the command here. It is cleared last, for BeginVirtual() to know
+        // whether the channel started before it.
         if (!Valid() || WaitsForSwitch())
         {
             if (_scheduledTarget == eChannelPlaybackState_Stopped)
@@ -565,8 +570,11 @@ namespace SparkyStudios::Audio::Amplitude
             }
 
             Pause();
+            _hasScheduledCommand = false;
             return;
         }
+
+        _hasScheduledCommand = false;
 
         if (_scheduledTarget == eChannelPlaybackState_Stopped)
         {
@@ -803,7 +811,8 @@ namespace SparkyStudios::Audio::Amplitude
 
     bool ChannelInternalState::ResumeVirtualLayers(AmTime fadeIn)
     {
-        // The switch may have changed, and the clock reached the end of a layer, since the last UpdateState().
+        // The switch may have changed, and the clock reached the start or the end of a layer, since the last UpdateState().
+        BeginVirtual();
         FollowSwitch();
         const AmUInt64 now = _engine->GetMixer()->GetAudioClock();
         AdvanceVirtualLayers(now);
@@ -989,6 +998,27 @@ namespace SparkyStudios::Audio::Amplitude
             });
 
         return _virtualLayers.empty() && !WaitsForSwitch();
+    }
+
+    void ChannelInternalState::BeginVirtual()
+    {
+        if (_begun || !_virtual || (!Playing() && _channelState != eChannelPlaybackState_FadingIn))
+            return;
+
+        // A layer that just started may still get a voice in this frame, which then tells when it begins. A scheduled command
+        // that comes first prevents the start, even when the clock went past both of them.
+        const AmUInt64 now = _engine->GetMixer()->GetAudioClock();
+        _begun = std::ranges::any_of(
+            _virtualLayers,
+            [this, now](const VirtualLayer& layer)
+            {
+                const AmUInt64 start = layer.cursor.GetAnchorClock();
+                return !layer.justStarted && start <= now && (!_hasScheduledCommand || start < _scheduledCommandFrame);
+            });
+
+        // Deferred: this can run while the channel list is walked, and a callback may call Play(), which can evict a channel.
+        if (_begun)
+            TriggerOnNextFrame(eChannelEvent_Begin);
     }
 
     void ChannelInternalState::EndVirtual()
@@ -1323,6 +1353,20 @@ namespace SparkyStudios::Audio::Amplitude
         listener->Call(this);
     }
 
+    void ChannelInternalState::TriggerBegin()
+    {
+        // The channel began while virtual, but the event is still queued: it has to come before the ones of the voice.
+        const auto pending = std::ranges::find(_pendingEvents, eChannelEvent_Begin);
+        if (pending != _pendingEvents.end())
+            _pendingEvents.erase(pending);
+        else if (_begun)
+            return;
+
+        // First: a callback may call Play(), which can take this very channel and reset it.
+        _begun = true;
+        Trigger(eChannelEvent_Begin);
+    }
+
     void ChannelInternalState::UpdateState()
     {
         switch (_channelState)
@@ -1374,6 +1418,8 @@ namespace SparkyStudios::Audio::Amplitude
             }
             else
             {
+                BeginVirtual();
+
                 // First: a container whose last layer just ended may have others to play in the new state.
                 FollowSwitch();
 
@@ -1390,6 +1436,8 @@ namespace SparkyStudios::Audio::Amplitude
 
     void ChannelInternalState::HaltInternal()
     {
+        BeginVirtual();
+
         // An immediate stop overrides a scheduled one, and a start that has not happened yet.
         _hasScheduledCommand = false;
         _startExpected = false;
@@ -1519,9 +1567,12 @@ namespace SparkyStudios::Audio::Amplitude
                 if (_channelStateId != stateId)
                     return;
 
-                if (const auto it = std::ranges::find(_pendingEvents, event); it != _pendingEvents.end())
-                    _pendingEvents.erase(it);
+                // TriggerBegin() may have fired it already.
+                const auto it = std::ranges::find(_pendingEvents, event);
+                if (it == _pendingEvents.end())
+                    return;
 
+                _pendingEvents.erase(it);
                 Trigger(event);
             });
 

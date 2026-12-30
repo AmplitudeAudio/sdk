@@ -552,7 +552,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 const RenderOutcome outcome = Render(kDefaultAssetsPath, SmallBlocks(35 * kFrame), std::move(actions));
                 AM_EXPECT(outcome.error.empty());
                 AM_EXPECT(promoted);
-                AM_EXPECT_EQ(0, begins.count);
+                AM_EXPECT_EQ(1, begins.count); // The one of its virtual start.
                 AM_EXPECT_EQ(0, resumes.count);
                 AM_EXPECT_EQ(1, ends.count);
                 AM_EXPECT_EQ(1, stops.count);

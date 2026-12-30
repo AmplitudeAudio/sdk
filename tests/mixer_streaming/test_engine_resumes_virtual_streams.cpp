@@ -152,4 +152,40 @@ namespace SparkyStudios::Audio::Amplitude::Tests
     };
 
     AM_REGISTER_TEST_DESKTOP_ONLY(mixer_streaming, engine_resumes_virtual_streams);
+
+    // A louder sound starts virtual and takes the only real channel in the same frame: only its voice tells when it begins, and
+    // that one is stopped before its first ring is ready.
+    AM_TEST_CASE(SingleChannelStreamingTestCase, mixer_streaming, engine_stops_stolen_channel_before_it_begins)
+    {
+    public:
+        void Run() override
+        {
+            const Channel low = amEngine->Play(amEngine->GetSoundHandle("AMB_Forest"), AmVector3{ 0.0f, 0.0f, 0.0f }, 0.5f);
+            AM_EXPECT(low.Valid());
+            for (AmUInt32 i = 0; i < 5; ++i)
+                Frame();
+
+            RecordingState::Get().SetDelay(150);
+
+            EventCount began;
+            EventCount stopped;
+            Channel high = amEngine->Play(amEngine->GetSoundHandle("AMB_Forest"), AmVector3{ 0.0f, 0.0f, 0.0f }, 1.0f);
+            AM_EXPECT(high.Valid());
+            high.On(eChannelEvent_Begin, &CountEvent, &began);
+            high.On(eChannelEvent_Stop, &CountEvent, &stopped);
+            AM_EXPECT_NOT(high.GetState()->IsReal());
+            Frame();
+            AM_EXPECT(high.GetState()->IsReal());
+            high.Stop(0.0);
+
+            for (AmUInt32 i = 0; i < 30; ++i)
+                Frame();
+
+            RecordingState::Get().SetDelay(0);
+            AM_EXPECT_EQ(0, began.count.load());
+            AM_EXPECT_EQ(1, stopped.count.load());
+        }
+    };
+
+    AM_REGISTER_TEST_DESKTOP_ONLY(mixer_streaming, engine_stops_stolen_channel_before_it_begins);
 } // namespace SparkyStudios::Audio::Amplitude::Tests

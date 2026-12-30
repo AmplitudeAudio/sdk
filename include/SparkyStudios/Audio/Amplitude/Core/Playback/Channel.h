@@ -80,7 +80,7 @@ namespace SparkyStudios::Audio::Amplitude
     enum eChannelEvent : AmUInt8
     {
         /**
-         * @brief The playback of the channel has started.
+         * @brief The playback of the channel has started. Fires once per play, even while the sound has no real channel.
          */
         eChannelEvent_Begin = 0,
 

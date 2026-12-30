@@ -537,6 +537,13 @@ namespace SparkyStudios::Audio::Amplitude
         void Trigger(eChannelEvent event);
 
         /**
+         * @brief Triggers the Begin event when a voice starts, unless it already fired for the current play.
+         *
+         * Calls the game right away: not to be used while the channel list is walked.
+         */
+        void TriggerBegin();
+
+        /**
          * @brief Checks whether a @c TriggerOnNextFrame() event is still queued and has not fired yet.
          *
          * A channel with pending events must not be recycled (its state reused by @c Reset()): the deferred
@@ -874,6 +881,9 @@ namespace SparkyStudios::Audio::Amplitude
         // Drops the virtual layers that ended at the given clock. Returns whether the channel ended with them.
         bool DropEndedLayers(AmUInt64 clock);
 
+        // Queues the Begin event of a virtual channel once the clock reached its start. To call before its layers change.
+        void BeginVirtual();
+
         // Settles a virtual channel whose layers all ended.
         void EndVirtual();
 
@@ -954,6 +964,10 @@ namespace SparkyStudios::Audio::Amplitude
 
         // Whether eChannelEvent_Stop already fired for the current play. Reset in Play().
         bool _stopFired;
+
+        // Whether eChannelEvent_Begin already fired, or is queued, for the current play. Only cleared in Reset(): a PlayAll
+        // collection calls Play() for each of its sounds.
+        bool _begun = false;
 
         // The channel was given to the game but has not started yet: cleared by Play() and by a stop.
         bool _startExpected;
