@@ -47,19 +47,6 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 actions.push_back({ sample, "each frame", run });
         }
 
-        /// The largest difference between two samples in a row of the first output channel.
-        float MaxStep(const RenderOutcome& outcome, std::size_t from, std::size_t to)
-        {
-            float step = 0.0f;
-            if (!outcome.capture.channels.empty())
-            {
-                const auto& samples = outcome.capture.channels[0];
-                for (std::size_t i = from + 1; i < std::min(to, samples.size()); ++i)
-                    step = std::max(step, std::abs(samples[i] - samples[i - 1]));
-            }
-
-            return step;
-        }
     } // namespace
 
     AM_TEST_CASE(PureUnitTestCase, fidelity_engine, culled_after_half_a_second)

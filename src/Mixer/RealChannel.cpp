@@ -194,6 +194,7 @@ namespace SparkyStudios::Audio::Amplitude
         options.startPositionClock = playOptions.startPositionClock;
         options.startFrame = playOptions.startFrame;
         data.requestedStartFrame = playOptions.startFrame;
+        data.requestedFadeIn = playOptions.fadeIn;
         data.instanceStarts = playOptions.instanceStarts;
 
         data.mixerLayerId = _mixer->StartVoice(static_cast<SoundData*>(sound->GetUserData()), options, _channelId, 0);

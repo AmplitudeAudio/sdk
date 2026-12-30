@@ -82,8 +82,8 @@ namespace SparkyStudios::Audio::Amplitude
         /**
          * @brief The playback of the channel has started.
          *
-         * Fires once per play, when the sound starts, even if it has no real channel then (because it is out of range, for
-         * example). It does not fire again when the sound gets a real channel.
+         * Fires once per play, when the sound starts, even without a real channel (out of range, for example), and not again
+         * when it gets one. A channel stopped before its sound starts never fires it.
          */
         eChannelEvent_Begin = 0,
 

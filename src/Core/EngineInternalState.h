@@ -16,6 +16,7 @@
 #define _AM_IMPLEMENTATION_CORE_ENGINE_INTERNAL_STATE_H
 
 #include <atomic>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -289,6 +290,9 @@ namespace SparkyStudios::Audio::Amplitude
 
         // The events of evicted sounds, fired on the next frame.
         std::vector<OwedChannelEvent> owed_channel_events;
+
+        // The starts of the sounds played while the engine was paused and its callback queue full, for the next frame.
+        std::vector<std::function<void(AmTime)>> delayed_starts;
 
         // The list of listeners.
         ListenerList listener_list;

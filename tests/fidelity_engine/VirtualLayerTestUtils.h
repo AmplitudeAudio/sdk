@@ -15,6 +15,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <vector>
 
@@ -63,6 +64,20 @@ namespace SparkyStudios::Audio::Amplitude::Tests
     inline AmVector3 At(AmReal32 distance)
     {
         return { 0.0f, distance, 0.0f };
+    }
+
+    /// The largest difference between two samples in a row of the first output channel.
+    inline float MaxStep(const Fidelity::RenderOutcome& outcome, std::size_t from, std::size_t to)
+    {
+        float step = 0.0f;
+        if (!outcome.capture.channels.empty())
+        {
+            const auto& samples = outcome.capture.channels[0];
+            for (std::size_t i = from + 1; i < std::min(to, samples.size()); ++i)
+                step = std::max(step, std::abs(samples[i] - samples[i - 1]));
+        }
+
+        return step;
     }
 
     inline std::vector<Channel> PlayMany(int count, AmReal32 gain)

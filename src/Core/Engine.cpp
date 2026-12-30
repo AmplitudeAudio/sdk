@@ -1873,6 +1873,8 @@ namespace SparkyStudios::Audio::Amplitude
     // If there are no real channels, then use a free virtual channel instead so
     // that your channel can at least be tracked.
     //
+    // While the engine is paused, the virtual channels come first: nothing plays yet.
+    //
     // If there are no real or virtual channels, evict the lowest priority playing sound
     // if the new sound has strictly higher priority. The events the evicted sound still
     // has to fire are added to owedEvents.
@@ -1888,10 +1890,10 @@ namespace SparkyStudios::Audio::Amplitude
         std::vector<OwedChannelEvent>& owedEvents)
     {
         ChannelInternalState* newChannel = nullptr;
-        // Grab a free ChannelInternalState if there is one and the engine is not
-        // paused. The engine is paused, grab a virtual channel for now, and it will
-        // fix itself when the engine is not paused.
-        if (!paused && !realChannelFreeList->empty())
+        // Grab a free ChannelInternalState if there is one. If the engine is paused,
+        // grab a virtual channel for now, and it will fix itself when the engine is
+        // not paused. Out of range sounds may have taken all of them, and left real ones.
+        if (!realChannelFreeList->empty() && (!paused || virtualChannelFreeList->empty()))
         {
             newChannel = &realChannelFreeList->front();
             realChannelFreeList->pop_front();
@@ -2961,7 +2963,8 @@ namespace SparkyStudios::Audio::Amplitude
     // Makes a sound that starts out of range virtual before it takes a voice.
     static void CullBeforeStart(ChannelInternalState& channel, EngineInternalState& state)
     {
-        if (!channel.IsStartExpected() || !state.pipeline.AttenuatesEveryPath())
+        // One about to be stopped or paused does not start: like one that is already paused, it keeps its real channel.
+        if (!channel.IsStartExpected() || channel.HasDueCommand() || !state.pipeline.AttenuatesEveryPath())
             return;
 
         // The game may have moved everything since it played the sound. The listeners are updated later in the frame: what is
@@ -3063,6 +3066,9 @@ namespace SparkyStudios::Audio::Amplitude
             std::function<void(AmTime)> callback;
             while (_nextFrameCallbacks.TryDequeue(callback))
                 callback(delta);
+
+            for (const auto& start : std::exchange(_state->delayed_starts, {}))
+                start(delta);
         }
 
         EraseFinishedSounds(_state);
@@ -3417,8 +3423,14 @@ namespace SparkyStudios::Audio::Amplitude
             InsertIntoFreeList(_state, channel);
         };
 
-        // A full callback queue would leave the channel pending forever: play it right away instead.
-        if (!OnNextFrame(start))
+        if (OnNextFrame(start))
+            return;
+
+        // A full callback queue would leave the channel pending forever: play it right away instead, unless the engine is
+        // paused. No voice starts then, and the channel may be a real one.
+        if (_state->paused)
+            _state->delayed_starts.emplace_back(start);
+        else
             start(0.0);
     }
 

@@ -17,6 +17,7 @@
 #include <functional>
 #include <iterator>
 #include <ranges>
+#include <string>
 #include <utility>
 
 #include <SparkyStudios/Audio/Amplitude/Amplitude.h>
@@ -246,6 +247,15 @@ namespace SparkyStudios::Audio::Amplitude
         if (clock != kVoiceAsap)
             _scheduledStartFrame = clock;
 
+        // No voice starts while the engine is paused: this one waits for its next frame, as if it had just been played.
+        if (_engine->IsPaused())
+        {
+            _channelState = eChannelPlaybackState_Pending;
+            _engine->StartOnNextFrame(this, "resumed object", std::to_string(GetPlayingObjectId()));
+            TriggerOnNextFrame(eChannelEvent_Resume);
+            return;
+        }
+
         if (!Play())
         {
             SettleStopped();
@@ -386,7 +396,7 @@ namespace SparkyStudios::Audio::Amplitude
 
         if (_virtualPaused && Paused() && IsAlive())
         {
-            AM_UNUSED(ResumeFrozen(kStealFade));
+            AM_UNUSED(ResumeFrozen(kStealFade, kVoiceAsap));
             return;
         }
 
@@ -452,7 +462,7 @@ namespace SparkyStudios::Audio::Amplitude
 
         if (_virtualPaused && Paused() && IsAlive())
         {
-            AM_UNUSED(ResumeFrozen(duration));
+            AM_UNUSED(ResumeFrozen(duration, clock));
             return;
         }
 
@@ -470,7 +480,12 @@ namespace SparkyStudios::Audio::Amplitude
             return;
         }
 
-        _channelState = eChannelPlaybackState_FadingIn;
+        EnterFadeIn(duration, clock);
+        TriggerOnNextFrame(eChannelEvent_Resume);
+    }
+
+    void ChannelInternalState::EnterFadeIn(AmTime duration, AmUInt64 clock)
+    {
         AmTime delay = 0.0;
         if (clock != kVoiceAsap)
         {
@@ -478,8 +493,8 @@ namespace SparkyStudios::Audio::Amplitude
             delay = static_cast<AmTime>(clock > now ? clock - now : 0) * kAmSecond / static_cast<AmTime>(_engine->GetAudioClockRate());
         }
 
+        _channelState = eChannelPlaybackState_FadingIn;
         _fadeInEndTime = _engine->GetTotalTime() + delay + AM_MAX(duration, kDeclickFade);
-        TriggerOnNextFrame(eChannelEvent_Resume);
     }
 
     void ChannelInternalState::FadeOut(AmTime duration, eChannelPlaybackState targetState, AmUInt64 clock)
@@ -1033,6 +1048,10 @@ namespace SparkyStudios::Audio::Amplitude
             VirtualLayer layer(instance.GetSoundImpl(), instance.GetSettings(), instance.GetEffectImpl(), instance.GetCollection());
             layer.passesLeft = GetPassesLeft(instance);
 
+            // Its fade did not begin either: the next voice needs all of it.
+            if (data.requestedStartFrame != kVoiceAsap && data.requestedStartFrame == clock)
+                layer.fadeIn = data.requestedFadeIn;
+
             // The channel keeps the place of everything it plays, or none.
             AmUInt64 position = 0;
             if (!_realChannel._mixer->GetVoicePosition(_realChannel._channelId, data.mixerLayerId, position) ||
@@ -1080,26 +1099,36 @@ namespace SparkyStudios::Audio::Amplitude
         _realChannel.Release();
     }
 
-    bool ChannelInternalState::ResumeFrozen(AmTime fadeIn)
+    bool ChannelInternalState::ResumeFrozen(AmTime fadeIn, AmUInt64 clock)
     {
-        // The layers were frozen while paused: they run again from here.
+        // The layers were frozen while paused: they run again from here, or from the frame the game asked for.
         const AmUInt64 now = _engine->GetMixer()->GetAudioClock();
+        const bool scheduled = clock != kVoiceAsap && clock > now;
         LandSeeks(now);
         for (VirtualLayer& layer : _virtualLayers)
         {
-            ReanchorLayer(layer, now);
+            ReanchorLayer(layer, scheduled ? clock : now);
             layer.fadeIn = fadeIn; // For the voice it gets if it is promoted meanwhile.
         }
 
         _virtualPaused = false;
-        _channelState = eChannelPlaybackState_Playing;
+
+        // As on a real channel: it does not follow its switch before it is heard, and one without any sound does not wait.
+        if (scheduled && !_virtualLayers.empty())
+            EnterFadeIn(fadeIn, clock);
+        else
+            _channelState = eChannelPlaybackState_Playing;
+
+        // It starts over, without any layer to resume.
+        if (!_virtual)
+        {
+            _startFadeIn = fadeIn;
+            if (scheduled)
+                _scheduledStartFrame = clock;
+        }
 
         if (!IsReal())
-        {
             _awaitsRealChannel = !_virtual;
-            if (_awaitsRealChannel)
-                _startFadeIn = fadeIn; // It starts over, without any layer to resume.
-        }
         else if (!Promote(fadeIn))
         {
             SettleStopped();
@@ -1168,10 +1197,16 @@ namespace SparkyStudios::Audio::Amplitude
 
             if (anchorClock > now)
             {
-                // Scheduled to start later: the voice starts it then, as if the channel had always been real.
+                // Scheduled to start later: the voice starts it then, as if the channel had always been real. One that starts in
+                // the middle of a sound, because it was paused there, fades in shortly at least, not to click.
+                const auto startsInside = [](const auto& instance)
+                {
+                    return instance.second.position != 0;
+                };
+                const bool resumes = layerOptions.startPosition != 0 || std::ranges::any_of(layerOptions.instanceStarts, startsInside);
                 layerOptions.startPositionClock = anchorClock;
                 layerOptions.startFrame = anchorClock;
-                layerOptions.fadeIn = layer.fadeIn;
+                layerOptions.fadeIn = resumes ? AM_MAX(layer.fadeIn, kStealFade) : layer.fadeIn;
             }
             else
             {

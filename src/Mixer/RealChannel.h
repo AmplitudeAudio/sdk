@@ -453,6 +453,7 @@ namespace SparkyStudios::Audio::Amplitude
             std::unordered_map<AmChannelInstanceID, std::shared_ptr<const VoiceStreamSlot>>
                 attachedStreams; ///< Of the instances (game-side mirror).
             AmUInt64 requestedStartFrame = kVoiceAsap; ///< Audio-clock frame the start was scheduled at.
+            AmTime requestedFadeIn = 0.0; ///< The fade-in of that start, in milliseconds.
             bool paused = false; ///< Last transport command was a pause (game-side mirror).
             bool stopping = false; ///< A stop was posted; waiting for Finished.
             bool isStream = false; ///< Whether this layer is streaming audio

@@ -26,9 +26,9 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
     namespace
     {
-        Channel PlayAt(AmReal32 distance, const char* sound = kAttenuatedSoundName)
+        Channel PlayAt(AmReal32 distance, const char* sound = kAttenuatedSoundName, AmReal32 gain = 1.0f)
         {
-            return amEngine->Play(amEngine->GetSoundHandle(sound), At(distance));
+            return amEngine->Play(amEngine->GetSoundHandle(sound), At(distance), gain);
         }
 
         /// Whether the channel has a voice, or had one that is not gone yet.
@@ -130,6 +130,9 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         {
             Channel moved;
             Channel approached;
+            AmChannelID movedId = kAmInvalidObjectId;
+            AmChannelID approachedId = kAmInvalidObjectId;
+            std::vector<Channel> waiting;
             const auto check = [&]()
             {
                 for (const Channel& channel : { moved, approached })
@@ -137,6 +140,12 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                     AM_EXPECT(IsPromoted(channel));
                     AM_EXPECT_EQ(static_cast<std::size_t>(1), VoiceFrames(channel).size());
                 }
+
+                // They never gave their real channels back: the more important sounds would have taken them.
+                AM_EXPECT_EQ(movedId, moved.GetState()->GetRealChannel().GetID());
+                AM_EXPECT_EQ(approachedId, approached.GetState()->GetRealChannel().GetID());
+                for (const Channel& channel : waiting)
+                    AM_EXPECT(IsPromoted(channel));
             };
 
             const RenderOutcome outcome = Render(
@@ -144,12 +153,25 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 { { kFrame, "play, then move",
                     [&]()
                     {
-                        moved = PlayAt(2.0f * kFar);
-                        approached = PlayAt(kFar);
+                        // The least important sounds, which the waiting ones take their real channels from.
+                        AM_UNUSED(PlayMany(kRealChannelCount - 2, 0.0f));
+
+                        moved = PlayAt(2.0f * kFar, kAttenuatedSoundName, 0.5f);
+                        approached = PlayAt(kFar, kAttenuatedSoundName, 0.5f);
+                        movedId = moved.GetState()->GetRealChannel().GetID();
+                        approachedId = approached.GetState()->GetRealChannel().GetID();
+                        AM_EXPECT(moved.GetState()->IsReal());
+                        AM_EXPECT(approached.GetState()->IsReal());
 
                         // Both are near the listener once it moved too.
                         moved.SetLocation(At(kFar + kNear));
                         amEngine->GetListener(1).SetLocation(At(kFar));
+
+                        for (int i = 0; i < 2; ++i)
+                        {
+                            waiting.push_back(PlayAt(kFar + kNear));
+                            AM_EXPECT_NOT(waiting.back().GetState()->IsReal());
+                        }
                     } },
                   { 2 * kFrame, "check", check },
                   { 10 * kFrame, "check", check } });
@@ -183,7 +205,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                         AM_EXPECT_EQ(static_cast<std::size_t>(1), VoiceFrames(channel).size());
                         others.back().Stop(0.0);
                     } },
-                  { 20 * kFrame, "it had half a second to get one",
+                  { 20 * kFrame, "it only leaves its real channel after half a second",
                     [&]()
                     {
                         AM_EXPECT(channel.GetState()->IsReal());
@@ -203,27 +225,27 @@ namespace SparkyStudios::Audio::Amplitude::Tests
     public:
         void Run() override
         {
-            Channel far;
-            Channel near;
+            Channel farChannel;
+            Channel nearChannel;
             std::vector<TimedAction> actions{ { kFrame, "play while paused",
                                                 [&]()
                                                 {
                                                     amEngine->Pause(true);
-                                                    far = PlayAt(kFar);
-                                                    near = PlayAt(kNear);
+                                                    farChannel = PlayAt(kFar);
+                                                    nearChannel = PlayAt(kNear);
                                                 } },
                                               { 5 * kFrame, "resume", [&]()
                                                 {
-                                                    AM_EXPECT_NOT(far.GetState()->IsReal());
+                                                    AM_EXPECT_NOT(farChannel.GetState()->IsReal());
                                                     amEngine->Pause(false);
                                                 } } };
             for (std::uint64_t frame = 6; frame < 12; ++frame)
                 actions.push_back(
                     { frame * kFrame, "check", [&]()
                       {
-                          AM_EXPECT(IsVirtual(far));
-                          AM_EXPECT_NOT(HasVoice(far));
-                          AM_EXPECT(IsPromoted(near));
+                          AM_EXPECT(IsVirtual(farChannel));
+                          AM_EXPECT_NOT(HasVoice(farChannel));
+                          AM_EXPECT(IsPromoted(nearChannel));
                       } });
 
             const RenderOutcome outcome = Render(kDefaultAssetsPath, SmallBlocks(14 * kFrame), actions);
@@ -327,4 +349,34 @@ namespace SparkyStudios::Audio::Amplitude::Tests
     };
 
     AM_REGISTER_TEST(fidelity_engine, stopped_or_paused_before_an_out_of_range_start);
+
+    AM_TEST_CASE(PureUnitTestCase, fidelity_engine, scheduled_pause_due_at_an_out_of_range_start_keeps_the_real_channel)
+    {
+    public:
+        void Run() override
+        {
+            Channel channel;
+            const RenderOutcome outcome = Render(
+                kDefaultAssetsPath, SmallBlocks(12 * kFrame),
+                { { kFrame, "play, and let the clock reach the pause",
+                    [&]()
+                    {
+                        channel = PlayAt(kFar);
+                        channel.Pause(0.0, amEngine->GetAudioClock() + 1);
+
+                        AudioBuffer* out = nullptr;
+                        AM_UNUSED(amEngine->GetMixer()->Mix(&out, 256));
+                    } },
+                  { 4 * kFrame, "check", [&]()
+                    {
+                        // Same as a pause that is not scheduled.
+                        AM_EXPECT(channel.GetPlaybackState() == eChannelPlaybackState_Paused);
+                        AM_EXPECT(channel.GetState()->IsReal());
+                        AM_EXPECT_NOT(HasVoice(channel));
+                    } } });
+            AM_EXPECT(outcome.error.empty());
+        }
+    };
+
+    AM_REGISTER_TEST(fidelity_engine, scheduled_pause_due_at_an_out_of_range_start_keeps_the_real_channel);
 } // namespace SparkyStudios::Audio::Amplitude::Tests

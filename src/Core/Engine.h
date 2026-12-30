@@ -225,20 +225,22 @@ namespace SparkyStudios::Audio::Amplitude
         [[nodiscard]] Channel GetChannel(AmChannelID channelID) const override;
         [[nodiscard]] bool IsStopping() const override;
 
-    private:
-        Channel PlayScopedSwitchContainer(
-            SwitchContainerHandle handle, const Entity& entity, const AmVector3& location, AmReal32 userGain) const;
-        Channel PlayScopedCollection(CollectionHandle handle, const Entity& entity, const AmVector3& location, AmReal32 userGain) const;
-        Channel PlayScopedSound(SoundHandle handle, const Entity& entity, const AmVector3& location, AmReal32 userGain) const;
-
         /**
          * @brief Starts a channel on the next frame, unless it is stopped or paused before.
+         *
+         * No voice starts while the engine is paused: the next frame is the one after it is resumed.
          *
          * @param[in] channel The channel to start. It must have been given its state id.
          * @param[in] kind What the channel plays, for the error log.
          * @param[in] name The name of the played object, for the error log.
          */
         void StartOnNextFrame(ChannelInternalState* channel, const char* kind, const AmString& name) const;
+
+    private:
+        Channel PlayScopedSwitchContainer(
+            SwitchContainerHandle handle, const Entity& entity, const AmVector3& location, AmReal32 userGain) const;
+        Channel PlayScopedCollection(CollectionHandle handle, const Entity& entity, const AmVector3& location, AmReal32 userGain) const;
+        Channel PlayScopedSound(SoundHandle handle, const Entity& entity, const AmVector3& location, AmReal32 userGain) const;
 
         /// Waits for the sound files being loaded: they are loaded into sounds which are about to be released.
         void WaitForSoundFiles();

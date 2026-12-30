@@ -328,8 +328,9 @@ namespace SparkyStudios::Audio::Amplitude
          */
         bool Promote(AmTime fadeIn = kStealFade);
 
-        // Resumes a channel that was paused while virtual, from the position it froze at.
-        bool ResumeFrozen(AmTime fadeIn);
+        // Resumes a channel that was paused while virtual, from the position it froze at. With a frame of the audio clock that is
+        // still to come, it stays there until then.
+        bool ResumeFrozen(AmTime fadeIn, AmUInt64 clock);
 
         /**
          * @brief Anchors the cursor of a virtual layer: @p position is the source frame heard at audio-clock frame
@@ -882,6 +883,9 @@ namespace SparkyStudios::Audio::Amplitude
 
         // Starts a channel that was paused before it ever started. It plays from its beginning.
         void ResumeExpectedStart(AmTime fadeIn, AmUInt64 clock);
+
+        // Marks the channel as fading in, until the end of a fade that starts at the given frame of the audio clock.
+        void EnterFadeIn(AmTime duration, AmUInt64 clock);
 
         // Hands the scheduled command over to voices about to start: they were not there when the game gave it.
         void AttachScheduledCommand(RealChannelPlayOptions& options) const;

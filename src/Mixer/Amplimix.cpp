@@ -946,8 +946,8 @@ namespace SparkyStudios::Audio::Amplitude
             std::lock_guard streamLock(_streamMutex);
 
             auto* lay = GetLayer(layer);
-            if (lay->id == id && lay->streaming != nullptr && lay->slot.load(std::memory_order_acquire) == eLayerSlot::Live
-                && !lay->releaseRequested)
+            if (lay->id == id && lay->streaming != nullptr && lay->slot.load(std::memory_order_acquire) == eLayerSlot::Live &&
+                !lay->releaseRequested)
             {
                 lay->stopRequested = true;
                 lay->hasQueuedSeek = false;
@@ -1521,7 +1521,8 @@ namespace SparkyStudios::Audio::Amplitude
             // A reader that landed elsewhere than its planned cursor is reported once, here: never on the audio thread.
             for (auto& entry : lay.instanceEntries)
             {
-                if (entry.slipReported || entry.probe->state.load(std::memory_order_acquire) != AmplimixLayerImpl::InstanceSlipProbe::kSlipped)
+                if (entry.slipReported ||
+                    entry.probe->state.load(std::memory_order_acquire) != AmplimixLayerImpl::InstanceSlipProbe::kSlipped)
                     continue;
 
                 entry.slipReported = true;
@@ -1622,8 +1623,7 @@ namespace SparkyStudios::Audio::Amplitude
 
         // Stream events work on bookkeeping the layer keeps until it is destroyed, so they apply to a released layer too:
         // a dropped stream is retired at once, and the rest is retired with the layer.
-        if (layer->id == event.id && layer->slot.load(std::memory_order_acquire) == eLayerSlot::Live &&
-            layer->streaming != nullptr)
+        if (layer->id == event.id && layer->slot.load(std::memory_order_acquire) == eLayerSlot::Live && layer->streaming != nullptr)
         {
             switch (event.kind)
             {
@@ -1644,7 +1644,8 @@ namespace SparkyStudios::Audio::Amplitude
             case eVoiceEventKind::Underrun:
                 layer->streaming->RecordUnderrun();
 
-                if (!layer->underrunWarned && !layer->releaseRequested && !layer->suppressBegin && layer->snd != nullptr && layer->snd->sound != nullptr)
+                if (!layer->underrunWarned && !layer->releaseRequested && !layer->suppressBegin && layer->snd != nullptr &&
+                    layer->snd->sound != nullptr)
                 {
                     layer->underrunWarned = true;
                     amLogWarning(
@@ -1739,11 +1740,14 @@ namespace SparkyStudios::Audio::Amplitude
         const bool playsAll = collection != nullptr && collection->GetDefinition()->play_mode() == CollectionPlayMode_PlayAll;
 
         // A layer on its way out (a switch change, a demotion) ends alone: the channel goes on without it.
-        // One that already stopped settled its events, possibly from its virtual layers.
+        // One that already stopped settled its events, possibly from its virtual layers. One that is virtual ends when its own
+        // place reaches the end, which the game may have moved, or paused, since.
         RealChannel& realChannel = channelState->GetRealChannel();
         if (realChannel.IsLayerStopping(mixerLayerId) &&
             (channelState->Stopped() ||
-             (!stopping && (playsAll || channelState->GetSwitchContainer() != nullptr || realChannel.HasOtherLayer(mixerLayerId)))))
+             (!stopping &&
+              (channelState->IsVirtual() || playsAll || channelState->GetSwitchContainer() != nullptr ||
+               realChannel.HasOtherLayer(mixerLayerId)))))
             return;
 
         if (!stopping && channelState->GetSwitchContainer() != nullptr && realChannel.HasOtherLayer(mixerLayerId))
@@ -1945,8 +1949,9 @@ namespace SparkyStudios::Audio::Amplitude
                 allFinished = false;
 
             // Write the cursor back through the channel's atomic slots (the game-owned instance containers are never
-            // touched from the audio thread), so the game thread can restore it if this layer is recreated. The id
-            // check drops stores that race a re-publication.
+            // touched from the audio thread), for the game thread to know where the instance is. A layer that is recreated
+            // does not start from it: RealChannel takes the place stored above, and the starts it is given. The id check
+            // drops stores that race a re-publication.
             if (layer->cursorSlots != nullptr && index < kAmMaxChannelInstances)
             {
                 auto& cursorSlot = layer->cursorSlots[index];
@@ -2472,10 +2477,9 @@ namespace SparkyStudios::Audio::Amplitude
         const bool attenuated = attenuation != nullptr && listener.Valid();
         for (auto& instance : instanceData)
         {
-            instance.attenuationGain = attenuated ? ComputeInstanceGain(
-                                                        *attenuation, listener, instance.location,
-                                                        instance.hasOrientation ? &instance.orientation : nullptr)
-                                                  : 1.0f;
+            instance.attenuationGain = attenuated
+                ? ComputeInstanceGain(*attenuation, listener, instance.location, instance.hasOrientation ? &instance.orientation : nullptr)
+                : 1.0f;
         }
 
         const auto gain = [](const InstanceData& instance) -> AmReal32
@@ -2488,8 +2492,7 @@ namespace SparkyStudios::Audio::Amplitude
             blendedObstruction);
 
         hasBlendedOcclusion = BlendInstanceValues(
-            instanceData, AMPLIMIX_LOAD_RELAXED(&occlusion), &InstanceData::occlusion, &InstanceData::hasOcclusion, gain,
-            blendedOcclusion);
+            instanceData, AMPLIMIX_LOAD_RELAXED(&occlusion), &InstanceData::occlusion, &InstanceData::hasOcclusion, gain, blendedOcclusion);
     }
 
     void AmplimixLayerImpl::UpdateScene()
