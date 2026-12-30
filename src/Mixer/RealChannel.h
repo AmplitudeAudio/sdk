@@ -37,6 +37,17 @@ namespace SparkyStudios::Audio::Amplitude
     class ChannelInternalState;
 
     class AmplimixImpl;
+    struct SoundInstanceSettings;
+
+    /**
+     * @brief Gets the pitch a sound plays at: the one of its entry in a container, on top of the one of the channel.
+     *
+     * The pitch of the channel already is the one of a sound played on its own.
+     *
+     * @param[in] settings The settings of the sound instance.
+     * @param[in] pitch The pitch of the channel.
+     */
+    [[nodiscard]] AmReal32 WithEntryPitch(const SoundInstanceSettings& settings, AmReal32 pitch);
 
     /**
      * @brief Options taken by @c RealChannel::Play for a layer.
@@ -96,7 +107,8 @@ namespace SparkyStudios::Audio::Amplitude
          * @return @c true when every instance started.
          */
         bool Play(
-            const std::vector<SoundInstance*>& instances, const std::vector<RealChannelPlayOptions>& options,
+            const std::vector<SoundInstance*>& instances,
+            const std::vector<RealChannelPlayOptions>& options,
             std::vector<SoundInstance*>* owned = nullptr);
 
         /**
@@ -198,6 +210,13 @@ namespace SparkyStudios::Audio::Amplitude
          * @return The requested start frame, or @c kVoiceAsap when the layer was not scheduled or is unknown.
          */
         [[nodiscard]] AmUInt64 GetRequestedStartFrame(AmUInt32 mixerLayerId) const;
+
+        /**
+         * @brief Gets the sound instance played by a mixer layer, or null when this channel does not own it.
+         *
+         * @param[in] mixerLayerId The mixer layer id.
+         */
+        [[nodiscard]] const SoundInstance* GetSoundInstance(AmUInt32 mixerLayerId) const;
 
         /**
          * @brief Whether a layer is fading out on its own, after a halt, a steal or a switch change.
@@ -406,10 +425,10 @@ namespace SparkyStudios::Audio::Amplitude
             AmUInt64 requestedStartFrame = kVoiceAsap; ///< Audio-clock frame the start was scheduled at.
             bool paused = false; ///< Last transport command was a pause (game-side mirror).
             bool stopping = false; ///< A stop was posted; waiting for Finished.
-            bool isStream = false;                      ///< Whether this layer is streaming audio
-            bool isLoop = false;                        ///< Whether this layer should loop
-            AmReal32 gain = 1.0f;                       ///< Per-layer gain value (defaults to unity)
-            SoundInstance* soundInstance = nullptr;     ///< The sound instance playing on this layer
+            bool isStream = false; ///< Whether this layer is streaming audio
+            bool isLoop = false; ///< Whether this layer should loop
+            AmReal32 gain = 1.0f; ///< Per-layer gain value (defaults to unity)
+            SoundInstance* soundInstance = nullptr; ///< The sound instance playing on this layer
         };
 
         [[nodiscard]] AmUInt32 FindFreeLayer(AmUInt32 layerIndex = 0) const;

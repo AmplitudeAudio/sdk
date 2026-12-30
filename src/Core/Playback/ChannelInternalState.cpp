@@ -14,7 +14,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <algorithm>
 #include <ranges>
 #include <utility>
 
@@ -58,7 +57,7 @@ namespace SparkyStudios::Audio::Amplitude
         _realChannel._playedSounds.clear();
         _realChannel._pitch = 1.0f;
         _realChannel._playSpeed = 1.0f;
-        _virtualCursor.Clear();
+        ClearVirtualLayers();
 
         _motion = {};
         _dopplerFactors.clear();
@@ -87,6 +86,8 @@ namespace SparkyStudios::Audio::Amplitude
         _distanceGain.reset();
         _priorityDirty = true;
         _pitch = 1.0f;
+        _obstruction = 0.0f;
+        _occlusion = 0.0f;
         _roomGains.clear();
         _playingSwitchContainerStateId = kAmInvalidObjectId;
         _previousSwitchContainerStateId = kAmInvalidObjectId;
@@ -345,12 +346,14 @@ namespace SparkyStudios::Audio::Amplitude
 
     void ChannelInternalState::PauseVirtual()
     {
-        if (Paused() || Stopped() || !IsAlive() || !_virtualCursor.IsAnchored())
+        if (Paused() || Stopped() || !IsAlive() || !_virtual)
             return;
 
-        // Same as a demoted paused channel: the cursor is frozen here until the game resumes it.
+        // Same as a demoted paused channel: the layers are frozen here until the game resumes them.
         const AmUInt64 now = _engine->GetMixer()->GetAudioClock();
-        AnchorVirtualCursor(_virtualCursor.PositionAt(now), now, _virtualCursor.LoopsRemainingAt(now));
+        for (VirtualLayer& layer : _virtualLayers)
+            ReanchorLayer(layer, now, now);
+
         _virtualPaused = true;
         _channelState = eChannelPlaybackState_Paused;
         TriggerOnNextFrame(eChannelEvent_Pause);
@@ -649,64 +652,98 @@ namespace SparkyStudios::Audio::Amplitude
         return amEngine;
     }
 
-    void ChannelInternalState::AnchorVirtualCursor(AmUInt64 position, AmUInt64 clock, AmUInt32 passesLeft)
+    bool ChannelInternalState::AnchorLayer(VirtualLayer& layer, AmUInt64 position, AmUInt64 clock)
     {
-        // Virtual cursors cover channels playing a single Sound only: a collection's or switch container's position
-        // spans several sounds, so those stop when virtual.
-        if (_sound == nullptr)
-            return;
+        const SoundImpl* sound = layer.GetSound();
 
         // Its file may still be loading.
-        if (!_sound->IsLoaded())
-            return;
+        if (!sound->IsLoaded())
+            return false;
 
-        const SoundFormat& format = _sound->GetFormat();
-        const AmplimixImpl& mixer = *_engine->GetMixer();
-        const AmUInt32 outputRate = mixer.GetOutputSampleRate();
+        const SoundFormat& format = sound->GetFormat();
+        const AmUInt32 outputRate = _engine->GetMixer()->GetOutputSampleRate();
         if (format.GetSampleRate() == 0 || format.GetFramesCount() == 0 || outputRate == 0)
-            return;
+            return false;
 
-        // The cursor uses the pitch and speed at the moment it is anchored; later changes while virtual are ignored.
-        const AmReal64 rate = static_cast<AmReal64>(format.GetSampleRate()) * _realChannel._pitch * _realChannel._playSpeed /
-            static_cast<AmReal64>(outputRate);
-        // A finite loop count keeps ending on time while virtual: count the pass this position falls in and every pass
-        // still ahead of it (0 loops forever, the sound's own convention). The passes already done are known while a
-        // layer still exists (a demotion), and none are when a sound starts virtual.
-        const AmUInt32 totalLoops = _sound->GetLoopCount();
-        AmUInt32 loopsRemaining = passesLeft != 0 ? passesLeft : totalLoops;
-        if (passesLeft == 0 && totalLoops != 0 && !_realChannel._layers.empty())
-        {
-            const SoundInstance* instance = _realChannel._layers.begin()->second.soundInstance;
-            const AmUInt32 done = instance != nullptr ? instance->GetCurrentLoopCount() : 0;
-            const AmUInt32 total = instance != nullptr ? instance->GetSettings().m_loopCount : totalLoops;
-            loopsRemaining = done < total ? total - done : 1;
-        }
+        // The pitch of the real channel is not updated while virtual. The lower bound is the one of a voice.
+        const AmReal32 speed = AM_MAX(WithEntryPitch(layer.GetSettings(), _pitch) * _realChannel._playSpeed, 0.001f);
+        const AmReal64 rate = static_cast<AmReal64>(format.GetSampleRate()) * speed / static_cast<AmReal64>(outputRate);
 
-        _virtualCursor.Anchor(position, clock, rate, 0, format.GetFramesCount(), _sound->IsLoop(), loopsRemaining);
+        // 0 loops forever. A finite loop always has the pass the position falls in left.
+        AmUInt32 passes = sound->GetLoopCount();
+        if (passes != 0 && layer.passesLeft)
+            passes = AM_MAX(*layer.passesLeft, 1U);
+
+        layer.cursor.Anchor(position, clock, rate, 0, format.GetFramesCount(), sound->IsLoop(), passes);
+        layer.releasedLayerId = kAmInvalidObjectId;
+        return true;
+    }
+
+    void ChannelInternalState::ReanchorLayer(VirtualLayer& layer, AmUInt64 heardClock, AmUInt64 clock)
+    {
+        if (layer.GetSound()->GetLoopCount() != 0)
+            layer.passesLeft = layer.cursor.LoopsRemainingAt(heardClock);
+
+        AM_UNUSED(AnchorLayer(layer, layer.cursor.PositionAt(heardClock), clock));
+    }
+
+    void ChannelInternalState::ClearVirtualLayers()
+    {
+        _virtualLayers.clear();
+        _virtual = false;
+    }
+
+    /// The passes a voice has left, counting the one it is in. Empty when its sound loops forever, or does not loop.
+    static std::optional<AmUInt32> GetPassesLeft(const SoundInstance& instance)
+    {
+        const AmUInt32 total = instance.GetSettings().m_loopCount;
+        if (total == 0)
+            return std::nullopt;
+
+        const AmUInt32 done = instance.GetCurrentLoopCount();
+        return done < total ? total - done : 1;
     }
 
     void ChannelInternalState::Demote()
     {
-        // Playing, fading-in and paused channels stay virtual with a cursor; a paused one keeps it frozen until the
+        // Playing, fading-in and paused channels stay virtual with their layers; a paused one keeps them frozen until the
         // game resumes it. A channel fading toward a stop or a pause gets none: UpdateState() settles it Stopped, with
         // one Stop event, once its real channel is gone, since the fade cannot finish without a voice.
-        // Provisional anchor from what the game thread knows; the voice's Released event refines it to the exact frame
-        // once the fade-out actually finishes rendering.
+        // Provisional anchors from what the game thread knows; the Released event of each voice refines them to the exact
+        // frame once its fade-out actually finishes rendering.
         const bool paused = _channelState == eChannelPlaybackState_Paused;
-        const bool keepsCursor =
-            paused || _channelState == eChannelPlaybackState_Playing || _channelState == eChannelPlaybackState_FadingIn;
-        if (keepsCursor && _sound != nullptr && !_realChannel._layers.empty())
+        const bool keepsPlace = paused || _channelState == eChannelPlaybackState_Playing || _channelState == eChannelPlaybackState_FadingIn;
+        if (!keepsPlace)
         {
-            AmUInt64 position = 0;
-            const auto& data = _realChannel._layers.begin()->second;
-            if (_realChannel._mixer->GetVoicePosition(_realChannel._channelId, data.mixerLayerId, position))
+            ClearVirtualLayers();
+        }
+        else if (_sound != nullptr)
+        {
+            for (const RealChannel::LayerData& data : _realChannel._layers | std::views::values)
             {
+                // A layer on its way out, or left from before the last promotion, is not what the channel plays.
+                AmUInt64 position = 0;
+                if (data.stopping || data.soundInstance == nullptr ||
+                    !_realChannel._mixer->GetVoicePosition(_realChannel._channelId, data.mixerLayerId, position))
+                    continue;
+
                 // A voice still waiting for its scheduled start is not heard before that frame.
                 AmUInt64 clock = _realChannel._mixer->GetAudioClock();
                 if (data.requestedStartFrame != kVoiceAsap)
                     clock = AM_MAX(clock, data.requestedStartFrame);
 
-                AnchorVirtualCursor(position, clock);
+                const SoundInstance& instance = *data.soundInstance;
+                VirtualLayer layer(instance.GetSoundImpl(), instance.GetSettings(), instance.GetEffectImpl(), instance.GetCollection());
+                layer.passesLeft = GetPassesLeft(instance);
+                if (!AnchorLayer(layer, position, clock))
+                    continue;
+
+                layer.releasedLayerId = data.mixerLayerId;
+
+                ClearVirtualLayers();
+                _virtualLayers.push_back(std::move(layer));
+                _virtual = true;
+                break; // A single sound has a single layer.
             }
         }
 
@@ -717,11 +754,10 @@ namespace SparkyStudios::Audio::Amplitude
 
     bool ChannelInternalState::ResumeFrozen(AmTime fadeIn)
     {
-        // The cursor was frozen while paused: it runs again from here.
-        if (_virtualCursor.IsAnchored())
-            AnchorVirtualCursor(
-                _virtualCursor.GetAnchorPosition(), _engine->GetMixer()->GetAudioClock(),
-                _virtualCursor.LoopsRemainingAt(_virtualCursor.GetAnchorClock()));
+        // The layers were frozen while paused: they run again from here.
+        const AmUInt64 now = _engine->GetMixer()->GetAudioClock();
+        for (VirtualLayer& layer : _virtualLayers)
+            ReanchorLayer(layer, layer.cursor.GetAnchorClock(), now);
 
         _virtualPaused = false;
         _channelState = eChannelPlaybackState_Playing;
@@ -729,7 +765,7 @@ namespace SparkyStudios::Audio::Amplitude
         if (!IsReal())
         {
             _startFadeIn = fadeIn; // For the voice it gets if it is promoted meanwhile.
-            _awaitsRealChannel = !_virtualCursor.IsAnchored();
+            _awaitsRealChannel = !_virtual;
         }
         else if (!Promote(fadeIn))
         {
@@ -743,44 +779,60 @@ namespace SparkyStudios::Audio::Amplitude
 
     bool ChannelInternalState::Promote(AmTime fadeIn)
     {
-        if (_sound == nullptr || !_virtualCursor.IsAnchored())
-        {
-            // Collections, switch containers and never-anchored sounds restart from the beginning.
-            return Play();
-        }
+        // The real channel did not follow the changes made while virtual.
+        _realChannel._defaultGain = _gain;
+        _realChannel._pitch = _pitch;
+
+        // Collections, switch containers and never-anchored sounds restart from the beginning.
+        const bool success = _virtualLayers.empty() ? Play() : ResumeVirtualLayer(fadeIn);
+
+        _realChannel.SetObstruction(_obstruction);
+        _realChannel.SetOcclusion(_occlusion);
+
+        return success;
+    }
+
+    bool ChannelInternalState::ResumeVirtualLayer(AmTime fadeIn)
+    {
+        const VirtualLayer& layer = _virtualLayers.front();
 
         RealChannelPlayOptions options;
-        options.startPosition = _virtualCursor.GetAnchorPosition();
-        options.startPositionClock = _virtualCursor.GetAnchorClock();
 
+        const AmUInt64 now = _engine->GetMixer()->GetAudioClock();
+        const AmUInt64 anchorClock = layer.cursor.GetAnchorClock();
         const AmTime startFadeIn = std::exchange(_startFadeIn, 0.0);
-        if (const AmUInt64 now = _engine->GetMixer()->GetAudioClock(); options.startPositionClock > now)
+        options.startPosition = layer.cursor.PositionAt(now);
+        if (anchorClock > now)
         {
             // Scheduled to start later: the voice starts it then, as if the channel had always been real.
-            options.startFrame = options.startPositionClock;
+            options.startPositionClock = anchorClock;
+            options.startFrame = anchorClock;
             options.fadeIn = startFadeIn;
         }
         else
         {
-            const AmTime elapsed = static_cast<AmTime>(now - options.startPositionClock) * kAmSecond /
-                static_cast<AmTime>(_engine->GetMixer()->GetOutputSampleRate());
+            // The voice may run at another rate than the cursor did: it only catches up from here.
+            options.startPositionClock = now;
+
+            const AmTime elapsed =
+                static_cast<AmTime>(now - anchorClock) * kAmSecond / static_cast<AmTime>(_engine->GetMixer()->GetOutputSampleRate());
             options.fadeIn = AM_MAX(fadeIn, startFadeIn - elapsed);
         }
 
         AttachScheduledCommand(options);
 
-        SoundInstance* instance = _sound->CreateInstance();
+        SoundInstance* instance = layer.CreateInstance();
 
         // A finite loop count keeps counting down while virtual: resume with the passes left now, not the full count.
-        if (const AmUInt32 loopsLeft = _virtualCursor.LoopsRemainingAt(_engine->GetMixer()->GetAudioClock());
-            _sound->IsLoop() && loopsLeft != 0)
-            instance->SetLoopCount(loopsLeft);
+        // One that just ran out still has the pass whose end it is at.
+        if (layer.GetSound()->IsLoop() && layer.GetSound()->GetLoopCount() != 0)
+            instance->SetLoopCount(AM_MAX(layer.cursor.LoopsRemainingAt(now), 1U));
 
         const bool success = _realChannel.Play(instance, kAmInvalidObjectId, options);
         if (!success)
             SoundImpl::DestroyInstance(instance);
 
-        _virtualCursor.Clear();
+        ClearVirtualLayers();
         return success;
     }
 
@@ -977,6 +1029,8 @@ namespace SparkyStudios::Audio::Amplitude
 
     void ChannelInternalState::SetObstruction(AmReal32 obstruction)
     {
+        _obstruction = obstruction;
+
         if (!Valid())
             return;
 
@@ -985,6 +1039,8 @@ namespace SparkyStudios::Audio::Amplitude
 
     void ChannelInternalState::SetOcclusion(AmReal32 occlusion)
     {
+        _occlusion = occlusion;
+
         if (!Valid())
             return;
 
@@ -1115,19 +1171,25 @@ namespace SparkyStudios::Audio::Amplitude
                 if (!_realChannel.Playing() && (_channelState == eChannelPlaybackState_FadingOut || !WaitsForSwitch()))
                     SettleStopped();
             }
-            else if (!_virtualCursor.IsAnchored())
+            else if (!_virtual)
             {
                 // A collection's or switch container's position spans several sounds: a virtual one stops at once, unless it
                 // just started and has not competed for a real channel yet.
                 if (!_awaitsRealChannel)
                     SettleStopped();
             }
-            else if (_virtualCursor.HasEnded(_engine->GetMixer()->GetAudioClock()))
+            else if (
+                std::ranges::all_of(
+                    _virtualLayers,
+                    [now = _engine->GetMixer()->GetAudioClock()](const VirtualLayer& layer)
+                    {
+                        return layer.cursor.HasEnded(now);
+                    }))
             {
-                // The virtual cursor ran off the end of the sound: settle exactly like a real channel's natural end
+                // Every virtual layer ran off the end of the sound: settle exactly like a real channel's natural end
                 // (End then Stop), since nothing else will ever tell this channel its voice is done.
                 _channelState = eChannelPlaybackState_Stopped;
-                _virtualCursor.Clear();
+                ClearVirtualLayers();
                 TriggerOnNextFrame(eChannelEvent_End);
                 TriggerStopOnce();
             }
@@ -1150,7 +1212,7 @@ namespace SparkyStudios::Audio::Amplitude
             // at once, the same way an explicit Stop() always settles exactly one Stop event.
             if (IsAlive())
             {
-                _virtualCursor.Clear();
+                ClearVirtualLayers();
                 _channelState = eChannelPlaybackState_Stopped;
                 _stopEventPending = false;
                 TriggerStopOnce();
@@ -1236,11 +1298,19 @@ namespace SparkyStudios::Audio::Amplitude
         case eVoiceFadeTarget::Released:
             // This channel was demoted (or already virtual) and its voice just finished fading out for
             // virtualization: refine the provisional anchor Demote() took with the exact frame the voice reached.
-            if (!IsReal() && _virtualCursor.IsAnchored())
+            for (VirtualLayer& layer : _virtualLayers)
             {
+                // Another voice, or a layer anchored again since the voice was released.
+                if (layer.releasedLayerId != mixerLayerId)
+                    continue;
+
                 // A voice still waiting for its scheduled start is not heard before that frame.
                 const AmUInt64 requested = _realChannel.GetRequestedStartFrame(mixerLayerId);
-                AnchorVirtualCursor(sourcePosition, requested != kVoiceAsap ? AM_MAX(frame, requested) : frame);
+                if (const SoundInstance* instance = _realChannel.GetSoundInstance(mixerLayerId); instance != nullptr)
+                    layer.passesLeft = GetPassesLeft(*instance);
+
+                AM_UNUSED(AnchorLayer(layer, sourcePosition, requested != kVoiceAsap ? AM_MAX(frame, requested) : frame));
+                break;
             }
             break;
 
@@ -1503,13 +1573,20 @@ namespace SparkyStudios::Audio::Amplitude
 
         if (!IsReal())
         {
-            // A sound that starts virtual still has to end on time: anchor its cursor at its start, now.
+            // A sound that starts virtual still has to end on time: anchor its layer at its start, now.
             // A scheduled start is not heard before its frame.
             AmUInt64 clock = _engine->GetMixer()->GetAudioClock();
             if (const AmUInt64 startFrame = std::exchange(_scheduledStartFrame, kVoiceAsap); startFrame != kVoiceAsap)
                 clock = AM_MAX(clock, startFrame);
 
-            AnchorVirtualCursor(0, clock);
+            ClearVirtualLayers();
+            VirtualLayer layer(_sound, _sound->GetInstanceSettings(nullptr), _sound->GetInstanceEffect(nullptr), nullptr);
+            if (AnchorLayer(layer, 0, clock))
+            {
+                _virtualLayers.push_back(std::move(layer));
+                _virtual = true;
+            }
+
             return true;
         }
 

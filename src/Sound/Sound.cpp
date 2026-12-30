@@ -70,21 +70,28 @@ namespace SparkyStudios::Audio::Amplitude
 
     SoundInstance* SoundImpl::CreateInstance()
     {
-        AMPLITUDE_ASSERT(m_id != kAmInvalidObjectId);
-        return ampoolnew(eMemoryPoolKind_Amplimix, SoundInstance, this, _settings, m_effect);
+        return CreateInstance(nullptr);
     }
 
     SoundInstance* SoundImpl::CreateInstance(const CollectionImpl* collection)
     {
-        if (collection == nullptr)
-            return CreateInstance();
-
         AMPLITUDE_ASSERT(m_id != kAmInvalidObjectId);
 
-        auto* sound = ampoolnew(eMemoryPoolKind_Amplimix, SoundInstance, this, collection->_soundSettings.at(m_id), collection->m_effect);
+        auto* sound =
+            ampoolnew(eMemoryPoolKind_Amplimix, SoundInstance, this, GetInstanceSettings(collection), GetInstanceEffect(collection));
         sound->_collection = collection;
 
         return sound;
+    }
+
+    SoundInstanceSettings SoundImpl::GetInstanceSettings(const CollectionImpl* collection) const
+    {
+        return collection != nullptr ? collection->_soundSettings.at(m_id) : _settings;
+    }
+
+    const EffectImpl* SoundImpl::GetInstanceEffect(const CollectionImpl* collection) const
+    {
+        return collection != nullptr ? collection->m_effect : m_effect;
     }
 
     AmObjectID SoundImpl::GetId() const
@@ -544,6 +551,16 @@ namespace SparkyStudios::Audio::Amplitude
     const Sound* SoundInstance::GetSound() const
     {
         return _parent;
+    }
+
+    SoundImpl* SoundInstance::GetSoundImpl() const
+    {
+        return _parent;
+    }
+
+    const EffectImpl* SoundInstance::GetEffectImpl() const
+    {
+        return _effect;
     }
 
     const CollectionImpl* SoundInstance::GetCollection() const

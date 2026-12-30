@@ -44,17 +44,15 @@ namespace SparkyStudios::Audio::Amplitude
 
             return settings.m_kind != SoundKind::Standalone ? gain * settings.m_gain.GetValue() : gain;
         }
-
-        /// The pitch of a sound in a container is the one of its entry, on top of the one of the channel.
-        AmReal32 WithEntryPitch(const SoundInstance* sound, AmReal32 pitch)
-        {
-            const SoundInstanceSettings& settings = sound->GetSettings();
-            if (settings.m_collectionPitch)
-                pitch *= settings.m_collectionPitch->GetValue();
-
-            return settings.m_kind != SoundKind::Standalone ? pitch * settings.m_pitch.GetValue() : pitch;
-        }
     } // namespace
+
+    AmReal32 WithEntryPitch(const SoundInstanceSettings& settings, AmReal32 pitch)
+    {
+        if (settings.m_collectionPitch)
+            pitch *= settings.m_collectionPitch->GetValue();
+
+        return settings.m_kind != SoundKind::Standalone ? pitch * settings.m_pitch.GetValue() : pitch;
+    }
 
     RealChannel::RealChannel()
         : RealChannel(nullptr)
@@ -185,7 +183,7 @@ namespace SparkyStudios::Audio::Amplitude
         options.loop = data.isLoop;
         options.loopCount = sound->GetSettings().m_loopCount;
         options.gain = WithEntryGain(sound, data.gain);
-        options.pitch = WithEntryPitch(sound, _pitch);
+        options.pitch = WithEntryPitch(sound->GetSettings(), _pitch);
         options.speed = _playSpeed;
         options.faderName = _parentChannelState->GetFaderName();
         options.fadeIn = playOptions.fadeIn;
@@ -489,6 +487,15 @@ namespace SparkyStudios::Audio::Amplitude
         return kVoiceAsap;
     }
 
+    const SoundInstance* RealChannel::GetSoundInstance(AmUInt32 mixerLayerId) const
+    {
+        for (const auto& [index, data] : _layers)
+            if (data.mixerLayerId == mixerLayerId)
+                return data.soundInstance;
+
+        return nullptr;
+    }
+
     bool RealChannel::IsLayerStopping(AmUInt32 mixerLayerId) const
     {
         for (const auto& [index, data] : _layers)
@@ -605,7 +612,7 @@ namespace SparkyStudios::Audio::Amplitude
             if (data.mixerLayerId == 0)
                 continue;
 
-            _mixer->SetPitch(_channelId, data.mixerLayerId, WithEntryPitch(data.soundInstance, pitch));
+            _mixer->SetPitch(_channelId, data.mixerLayerId, WithEntryPitch(data.soundInstance->GetSettings(), pitch));
         }
 
         _pitch = pitch;
@@ -746,8 +753,7 @@ namespace SparkyStudios::Audio::Amplitude
                     if (!_instancePipelineOverflowWarned)
                     {
                         amLogWarning(
-                            "Channel instance pipelines cap (%zu) reached: extra instances share one pipeline.",
-                            static_cast<size_t>(cap));
+                            "Channel instance pipelines cap (%zu) reached: extra instances share one pipeline.", static_cast<size_t>(cap));
                         _instancePipelineOverflowWarned = true;
                     }
 

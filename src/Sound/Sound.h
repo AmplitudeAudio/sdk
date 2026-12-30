@@ -127,6 +127,20 @@ namespace SparkyStudios::Audio::Amplitude
         [[nodiscard]] SoundInstance* CreateInstance(const CollectionImpl* collection);
 
         /**
+         * @brief Gets the settings CreateInstance() gives to an instance of this sound.
+         *
+         * @param collection The Collection that the sound is played from, or null when it is played on its own.
+         */
+        [[nodiscard]] SoundInstanceSettings GetInstanceSettings(const CollectionImpl* collection) const;
+
+        /**
+         * @brief Gets the effect CreateInstance() gives to an instance of this sound. Null when there is none.
+         *
+         * @param collection The Collection that the sound is played from, or null when it is played on its own.
+         */
+        [[nodiscard]] const EffectImpl* GetInstanceEffect(const CollectionImpl* collection) const;
+
+        /**
          * @copydoc Asset::GetId
          */
         [[nodiscard]] AmSoundID GetId() const override;
@@ -306,6 +320,7 @@ namespace SparkyStudios::Audio::Amplitude
     {
         friend class AmplimixImpl;
         friend class SoundImpl;
+        friend class VirtualLayer;
 
     public:
         /**
@@ -403,6 +418,16 @@ namespace SparkyStudios::Audio::Amplitude
          * @return The Sound object which is the source of this instance.
          */
         [[nodiscard]] const Sound* GetSound() const;
+
+        /**
+         * @brief Same as GetSound(), for the parts of the engine that create other instances of it.
+         */
+        [[nodiscard]] SoundImpl* GetSoundImpl() const;
+
+        /**
+         * @brief Gets the effect this instance was created with. Null when there is none.
+         */
+        [[nodiscard]] const EffectImpl* GetEffectImpl() const;
 
         /**
          * @brief Gets the Collection which have generated this SoundInstance.

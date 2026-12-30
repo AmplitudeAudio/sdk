@@ -35,13 +35,13 @@
 
 #include <Core/MotionTracker.h>
 #include <Core/Playback/ChannelInstanceInternalState.h>
+#include <Core/Playback/VirtualLayer.h>
 #include <SparkyStudios/Audio/Amplitude/Sound/Collection.h>
 #include <SparkyStudios/Audio/Amplitude/Sound/Sound.h>
 #include <SparkyStudios/Audio/Amplitude/Sound/Switch.h>
 #include <SparkyStudios/Audio/Amplitude/Sound/SwitchContainer.h>
 
 #include <Mixer/RealChannel.h>
-#include <Mixer/Voice/VirtualCursor.h>
 #include <Mixer/Voice/VoiceTypes.h>
 #include <Utils/intrusive_list.h>
 
@@ -294,8 +294,7 @@ namespace SparkyStudios::Audio::Amplitude
         void FadeIn(AmTime duration, AmUInt64 clock = kVoiceAsap);
 
         // Fade out over the specified number of milliseconds.
-        void FadeOut(
-            AmTime duration, eChannelPlaybackState targetState = eChannelPlaybackState_Stopped, AmUInt64 clock = kVoiceAsap);
+        void FadeOut(AmTime duration, eChannelPlaybackState targetState = eChannelPlaybackState_Stopped, AmUInt64 clock = kVoiceAsap);
 
         // Schedules the first sample of a pending channel at a frame of the audio clock.
         bool ScheduleStart(AmUInt64 clock);
@@ -305,7 +304,7 @@ namespace SparkyStudios::Audio::Amplitude
         void Devirtualize(ChannelInternalState* other);
 
         /**
-         * @brief Fades this channel's voices out for virtualization (@c kStealFade) and anchors its virtual cursor,
+         * @brief Fades this channel's voices out for virtualization (@c kStealFade) and anchors its virtual layers,
          * so it can keep being tracked as virtual once its real channel is taken away.
          *
          * Called on the channel losing its real channel, before the real channel id is handed to another.
@@ -313,9 +312,8 @@ namespace SparkyStudios::Audio::Amplitude
         void Demote();
 
         /**
-         * @brief Restarts this channel on its (freshly assigned) real channel, at the virtual cursor if one is
-         * anchored; falls back to a full @c Play() for collections, switch containers, and sounds that were never
-         * anchored.
+         * @brief Restarts this channel on its (freshly assigned) real channel, where its virtual layers are; falls back
+         * to a full @c Play() for collections, switch containers, and sounds that were never anchored.
          *
          * @return @c true on success.
          */
@@ -325,13 +323,36 @@ namespace SparkyStudios::Audio::Amplitude
         bool ResumeFrozen(AmTime fadeIn);
 
         /**
-         * @brief Anchors this channel's virtual cursor: @p position is the source frame heard at audio-clock frame
+         * @brief Anchors the cursor of a virtual layer: @p position is the source frame heard at audio-clock frame
          * @p clock.
          *
-         * A no-op for channels not playing a single @c Sound (collections, switch containers) or whose sound format
-         * is not yet known. @p passesLeft is the number of passes left of a finite loop, or 0 to work it out from the layers.
+         * The cursor uses the pitch and speed of this moment; later changes while virtual are ignored. The Released event the
+         * layer was waiting for, if any, does not refine it anymore.
+         *
+         * @return @c false, leaving the layer as it was, when its file is not loaded or has no frames.
          */
-        void AnchorVirtualCursor(AmUInt64 position, AmUInt64 clock, AmUInt32 passesLeft = 0);
+        bool AnchorLayer(VirtualLayer& layer, AmUInt64 position, AmUInt64 clock);
+
+        /**
+         * @brief Whether this channel keeps its place without a real channel. It can do so with no layer.
+         */
+        [[nodiscard]] AM_INLINE bool IsVirtual() const
+        {
+            return _virtual;
+        }
+
+        /**
+         * @brief Gets the layers of a virtual channel.
+         */
+        [[nodiscard]] AM_INLINE const std::vector<VirtualLayer>& GetVirtualLayers() const
+        {
+            return _virtualLayers;
+        }
+
+        /**
+         * @brief Drops the virtual layers: the channel is not virtual anymore.
+         */
+        void ClearVirtualLayers();
 
         // Returns the priority of this channel, from the one of the sound object it plays and from how loud it is.
         [[nodiscard]] const ChannelPriority& Priority() const;
@@ -545,7 +566,6 @@ namespace SparkyStudios::Audio::Amplitude
         // Whether this channel is currently fading out toward Stopped: Pause()/Resume()/FadeIn() must do nothing
         // while a stop fade owns the channel.
         [[nodiscard]] bool IsFadingOutToStopped() const;
-
 
         /**
          * @brief Enables multi-position instancing for this channel.
@@ -782,8 +802,14 @@ namespace SparkyStudios::Audio::Amplitude
         // Hands the scheduled command over to voices about to start: they were not there when the game gave it.
         void AttachScheduledCommand(RealChannelPlayOptions& options) const;
 
-        // Pauses a channel that has no real channel, by freezing its cursor.
+        // Starts the voice of the virtual layer where its cursor is. The channel is not virtual anymore.
+        bool ResumeVirtualLayer(AmTime fadeIn);
+
+        // Pauses a channel that has no real channel, by freezing its layers.
         void PauseVirtual();
+
+        // Anchors a virtual layer again at the given clock, with the passes it had left at another one.
+        void ReanchorLayer(VirtualLayer& layer, AmUInt64 heardClock, AmUInt64 clock);
 
         // Consumes what the game asked for the first start of the channel.
         RealChannelPlayOptions TakeStartOptions();
@@ -814,8 +840,11 @@ namespace SparkyStudios::Audio::Amplitude
         // The real channel feeding the mixer with audio data.
         RealChannel _realChannel;
 
-        // Where this channel's audio would be, tracked while it has no real channel of its own.
-        VirtualCursor _virtualCursor;
+        // What this channel would be playing, tracked while it has no real channel of its own.
+        std::vector<VirtualLayer> _virtualLayers;
+
+        // Whether the channel keeps its place while it has no real channel. True even when it has no layer.
+        bool _virtual = false;
 
         // Whether this channel is currently playing, stopped, fading out, etc.
         eChannelPlaybackState _channelState;
@@ -874,7 +903,7 @@ namespace SparkyStudios::Audio::Amplitude
         AmUInt64 _scheduledCommandFrame;
         AmTime _scheduledCommandFade = 0.0;
 
-        // The channel was paused when it lost its real channel: it stays virtual, with a frozen cursor, until it is
+        // The channel was paused when it lost its real channel: it stays virtual, with frozen layers, until it is
         // resumed.
         bool _virtualPaused;
 
@@ -896,6 +925,10 @@ namespace SparkyStudios::Audio::Amplitude
 
         // The pitch of this channel.
         AmReal32 _pitch;
+
+        // Kept for the voices started later: a mixer layer still has the values of the last voice it rendered.
+        AmReal32 _obstruction = 0.0f;
+        AmReal32 _occlusion = 0.0f;
 
         // Cached priority value to avoid recalculation
         mutable ChannelPriority _cachedPriority;
