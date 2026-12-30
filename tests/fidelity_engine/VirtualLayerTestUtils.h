@@ -15,6 +15,7 @@
 #pragma once
 
 #include <algorithm>
+#include <filesystem>
 #include <vector>
 
 #include <Core/Engine.h>
@@ -114,4 +115,26 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         std::ranges::sort(frames);
         return frames;
     }
+
+    /// A copy of the assets without some of the files of the sounds.
+    class AssetsWithout
+    {
+    public:
+        AssetsWithout(const char* name, const std::vector<const char*>& files)
+            : path(std::filesystem::temp_directory_path() / name)
+        {
+            std::filesystem::remove_all(path);
+            std::filesystem::copy(Fidelity::kDefaultAssetsPath, path, std::filesystem::copy_options::recursive);
+            for (const char* file : files)
+                AM_UNUSED(std::filesystem::remove(path / "data" / "fidelity" / file));
+        }
+
+        ~AssetsWithout()
+        {
+            std::error_code error;
+            std::filesystem::remove_all(path, error);
+        }
+
+        std::filesystem::path path;
+    };
 } // namespace SparkyStudios::Audio::Amplitude::Tests

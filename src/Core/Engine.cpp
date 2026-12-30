@@ -30,6 +30,7 @@
 #include <Core/EngineInternalState.h>
 #include <Core/Event.h>
 #include <Core/Playback/BusInternalState.h>
+#include <DSP/Gain.h>
 #include <Sound/Attenuation.h>
 #include <Sound/Collection.h>
 #include <Sound/Effect.h>
@@ -1803,20 +1804,44 @@ namespace SparkyStudios::Audio::Amplitude
             object, listener, location, entity.Valid() ? entity.GetOrientation() : Orientation::Zero(), entity.Valid());
     }
 
-    // Same for a channel. One with several instances is as important as its closest one.
+    // Same for a channel. One with several instances is as important as its closest one. The distances to the listener are
+    // multiplied by the given scale first.
     static AmReal32 CalculateDistanceGain(
-        const SoundObject& object, const ListenerInternalState* listener, const ChannelInternalState& channel)
+        const SoundObject& object,
+        const ListenerInternalState* listener,
+        const ChannelInternalState& channel,
+        const AmReal32 distanceScale = 1.0f)
     {
+        const auto scaled = [listener, distanceScale](const AmVector3& location)
+        {
+            if (listener == nullptr || distanceScale == 1.0f)
+                return location;
+
+            return Add(listener->GetLocation(), Scale(Sub(location, listener->GetLocation()), distanceScale));
+        };
+
         if (!channel.IsInstancingEnabled() || channel.GetInstanceCount() == 0)
-            return CalculateDistanceGain(object, listener, channel.GetLocation(), channel.GetEntity());
+            return CalculateDistanceGain(object, listener, scaled(channel.GetLocation()), channel.GetEntity());
 
         const bool hasEntity = channel.GetEntity().Valid();
 
         AmReal32 gain = 0.0f;
         for (const auto& instance : channel.GetInstances())
-            gain = AM_MAX(gain, CalculateDistanceGain(object, listener, instance.GetLocation(), instance.GetOrientation(), hasEntity));
+            gain =
+                AM_MAX(gain, CalculateDistanceGain(object, listener, scaled(instance.GetLocation()), instance.GetOrientation(), hasEntity));
 
         return gain;
+    }
+
+    // How much closer to its listener, relatively, a sound must still be silent to count as out of range. It hides the time a
+    // sound that comes back takes to start.
+    static constexpr AmReal32 kCullDistanceMargin = 0.1f;
+
+    // Whether a channel cannot be heard because of its distance to its listener, wherever its instances are.
+    static bool IsOutOfRange(const SoundObject& object, const ListenerInternalState* listener, const ChannelInternalState& channel)
+    {
+        return listener != nullptr && Gain::IsZero(CalculateDistanceGain(object, listener, channel)) &&
+            Gain::IsZero(CalculateDistanceGain(object, listener, channel, 1.0f - kCullDistanceMargin));
     }
 
     // Given the priority of a node, and the list of ChannelInternalStates sorted descending
@@ -2871,7 +2896,7 @@ namespace SparkyStudios::Audio::Amplitude
         }
     }
 
-    static void UpdateChannel(ChannelInternalState* channel, std::shared_ptr<EngineInternalState> state)
+    static void UpdateChannel(ChannelInternalState* channel, std::shared_ptr<EngineInternalState> state, AmTime delta)
     {
         if (channel->Stopped())
             return;
@@ -2901,6 +2926,29 @@ namespace SparkyStudios::Audio::Amplitude
         channel->UpdatePriority(CalculateDistanceGain(*object, listener, *channel));
         channel->SetPitch(pitch);
         channel->SetListener(Listener(listener));
+
+        // A pipeline that lets a sound through without attenuating it can make it heard at any distance.
+        channel->SetOutOfRange(state->pipeline.AttenuatesEveryPath() && IsOutOfRange(*object, listener, *channel), delta);
+    }
+
+    // Takes their real channel from the sounds that stayed out of range. They go on as virtual channels.
+    static void CullOutOfRangeChannels(PriorityList* priorityList, FreeList* realFreeList, FreeList* virtualFreeList)
+    {
+        for (auto& channel : *priorityList)
+        {
+            // Each one takes a free virtual channel, in exchange for its real one.
+            if (virtualFreeList->empty())
+                return;
+
+            if (!channel.ShouldCull() || !channel.CanVirtualize())
+                continue;
+
+            ChannelInternalState* freeChannel = &virtualFreeList->front();
+            channel.Virtualize(freeChannel);
+
+            freeChannel->Remove();
+            realFreeList->push_front(*freeChannel);
+        }
     }
 
     // If there are any free real channels, assign those to virtual channels that
@@ -2916,8 +2964,9 @@ namespace SparkyStudios::Audio::Amplitude
             scanned = scanned || &*reverseIterator == &*state;
 
             // A channel the game paused while it was virtual stays virtual until it is resumed: it must not take a real
-            // channel from a sound that is audible. Neither must one that just ended, and only waits for its events to fire.
-            if (!state->IsReal() && !state->Paused() && !state->Stopped())
+            // channel from a sound that is audible. Neither must one that just ended, and only waits for its events to fire, nor
+            // one that is out of range.
+            if (!state->IsReal() && !state->Paused() && !state->Stopped() && !state->IsCulled())
             {
                 // First check if there are any free real channels.
                 if (!realFreeList->empty())
@@ -3053,7 +3102,7 @@ namespace SparkyStudios::Audio::Amplitude
 
         for (auto&& state : _state->playing_channel_list)
         {
-            UpdateChannel(&state, _state);
+            UpdateChannel(&state, _state, delta);
             if (state.IsPriorityDirty())
                 _state->channelPriorityDirty = true;
         }
@@ -3065,6 +3114,7 @@ namespace SparkyStudios::Audio::Amplitude
             _state->channelPriorityDirty = false;
         }
 
+        CullOutOfRangeChannels(&_state->playing_channel_list, &_state->real_channel_free_list, &_state->virtual_channel_free_list);
         UpdateRealChannels(&_state->playing_channel_list, &_state->real_channel_free_list, &_state->virtual_channel_free_list);
 
         for (auto&& state : _state->playing_channel_list)

@@ -47,6 +47,9 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
         constexpr std::uint64_t kPlayOneCollectionId = 9214;
         constexpr std::uint64_t kOnPlaySwitchContainerId = 9215;
         constexpr std::uint64_t kStreamedPlayAllCollectionId = 9216;
+        constexpr std::uint64_t kAttenuationId = 9217;
+        constexpr std::uint64_t kAttenuatedCollectionId = 9218;
+        constexpr std::uint64_t kAttenuatedSwitchContainerId = 9219;
 
         bool WriteIfChanged(const std::filesystem::path& path, std::string_view content)
         {
@@ -157,14 +160,16 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
             return json.str();
         }
 
-        /// The 997 Hz loop, positional, no attenuation: the pan scenarios place it with a channel location.
-        std::string PositionalSineJson(std::uint64_t id, bool streamed = false)
+        /// The 997 Hz loop, positional: the pan scenarios place it with a channel location. No attenuation by default.
+        std::string PositionalSineJson(
+            std::uint64_t id, const char* name, bool streamed = false, std::uint64_t bus = 1, std::uint64_t attenuation = 0)
         {
             std::ostringstream json;
-            json << "{\"id\":" << id << ",\"name\":\"" << (streamed ? kStreamedPositionalSineName : kPositionalSineName)
-                 << "\",\"effect\":0,"
+            json << "{\"id\":" << id << ",\"name\":\"" << name << "\",\"effect\":0,"
                  << "\"gain\":{\"kind\":\"Static\",\"value\":1},\"pitch\":{\"kind\":\"Static\",\"value\":1},"
-                 << "\"bus\":1,\"priority\":{\"kind\":\"Static\",\"value\":1},\"spatialization\":1,\"attenuation\":0,\"scope\":0,"
+                 << "\"bus\":" << bus
+                 << ",\"priority\":{\"kind\":\"Static\",\"value\":1},\"spatialization\":1,\"attenuation\":" << attenuation
+                 << ",\"scope\":0,"
                  << "\"fader\":\"Linear\",\"stream\":" << (streamed ? "true" : "false") << ",\"loop\":{\"enabled\":true,\"loop_count\":0},"
                  << "\"near_field_gain\":{\"kind\":\"Static\",\"value\":0},\"path\":\"fidelity/loop_sine_48000.wav\"}\n";
             return json.str();
@@ -218,6 +223,26 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
             return specs;
         }
 
+        /// What makes a container positional and attenuated, or neither.
+        std::string SpatializationJson(bool attenuated)
+        {
+            return attenuated ? "\"spatialization\":1,\"attenuation\":" + std::to_string(kAttenuationId)
+                              : "\"spatialization\":0,\"attenuation\":0";
+        }
+
+        std::string AttenuationJson()
+        {
+            const std::string distance = JsonNumber(kAttenuationDistance);
+
+            std::ostringstream json;
+            json << "{\"id\":" << kAttenuationId << ",\"name\":\"fidelity.attenuation\",\"max_distance\":" << distance
+                 << ",\"shape\":{\"zone_type\":\"Sphere\",\"zone\":{\"inner\":{\"radius\":" << distance
+                 << "},\"outer\":{\"radius\":" << distance << "}},\"max_attenuation_factor\":1},"
+                 << "\"gain_curve\":{\"parts\":[{\"start\":{\"x\":0,\"y\":1},\"end\":{\"x\":" << distance
+                 << ",\"y\":1},\"fader\":\"Linear\"}]},\"air_absorption\":{\"enabled\":false,\"coefficients\":[]}}\n";
+            return json.str();
+        }
+
         std::string CollectionJson(
             std::uint64_t id,
             const char* name,
@@ -226,7 +251,8 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
             double entryPitch,
             const char* playMode,
             const std::string& scheduler,
-            const std::string& schedulerConfig)
+            const std::string& schedulerConfig,
+            bool attenuated = false)
         {
             const auto entry = [&](std::uint64_t sound)
             {
@@ -245,7 +271,7 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
             std::ostringstream json;
             json << "{\"id\":" << id << ",\"name\":\"" << name << "\",\"effect\":0,"
                  << "\"gain\":{\"kind\":\"Static\",\"value\":1},\"pitch\":{\"kind\":\"Static\",\"value\":1},"
-                 << "\"bus\":1,\"priority\":{\"kind\":\"Static\",\"value\":1},\"spatialization\":0,\"attenuation\":0,\"scope\":0,"
+                 << "\"bus\":1,\"priority\":{\"kind\":\"Static\",\"value\":1}," << SpatializationJson(attenuated) << ",\"scope\":0,"
                  << "\"fader\":\"Linear\",\"sounds_type\":[" << types << "],\"sounds\":[" << entries << "],\"play_mode\":\"" << playMode
                  << "\","
                  << "\"scheduler\":{\"mode\":\"" << scheduler << "\",\"config_type\":\"" << scheduler << "\",\"config\":" << schedulerConfig
@@ -281,7 +307,8 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
             std::uint64_t id,
             const char* name,
             const std::vector<SwitchEntry>& switchEntries,
-            const char* updateBehavior = "UpdateOnChange")
+            const char* updateBehavior = "UpdateOnChange",
+            bool attenuated = false)
         {
             const auto fade = [](const EntryFade& settings)
             {
@@ -305,7 +332,7 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
             std::ostringstream json;
             json << "{\"id\":" << id << ",\"name\":\"" << name << "\",\"effect\":0,"
                  << "\"gain\":{\"kind\":\"Static\",\"value\":1},\"pitch\":{\"kind\":\"Static\",\"value\":1},"
-                 << "\"bus\":1,\"priority\":{\"kind\":\"Static\",\"value\":1},\"spatialization\":0,\"attenuation\":0,\"scope\":0,"
+                 << "\"bus\":1,\"priority\":{\"kind\":\"Static\",\"value\":1}," << SpatializationJson(attenuated) << ",\"scope\":0,"
                  << "\"fader\":\"Linear\",\"update_behavior\":\"" << updateBehavior << "\",\"switch_group\":" << kSwitchId
                  << ",\"default_switch_state\":" << kFirstSwitchStateId << ",\"entries\":[" << entries << "]}\n";
             return json.str();
@@ -363,8 +390,9 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
         const std::filesystem::path collections = paths.project / "collections";
         const std::filesystem::path switches = paths.project / "switches";
         const std::filesystem::path containers = paths.project / "switch_containers";
+        const std::filesystem::path attenuators = paths.project / "attenuators";
         const std::filesystem::path data = paths.assets / "data" / "fidelity";
-        for (const auto& directory : { sounds, banks, rtpcs, collections, switches, containers, data })
+        for (const auto& directory : { sounds, banks, rtpcs, collections, switches, containers, attenuators, data })
         {
             std::filesystem::create_directories(directory, error);
             if (error)
@@ -404,11 +432,11 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
              << "\"switch_containers\":[\"fidelity.amswitchcontainer\",\"fidelity_one_shot.amswitchcontainer\","
              << "\"fidelity_layered.amswitchcontainer\",\"fidelity_collection.amswitchcontainer\","
              << "\"fidelity_entry_fades.amswitchcontainer\",\"fidelity_shared_sound.amswitchcontainer\","
-             << "\"fidelity_on_play.amswitchcontainer\"],"
+             << "\"fidelity_on_play.amswitchcontainer\",\"fidelity_attenuated.amswitchcontainer\"],"
              << "\"collections\":[\"fidelity_play_all.amcollection\",\"fidelity_play_all_broken.amcollection\","
              << "\"fidelity_collection_entry.amcollection\",\"fidelity_play_one.amcollection\","
-             << "\"fidelity_play_all_streamed.amcollection\"],"
-             << "\"events\":[],\"attenuators\":[],\"switches\":[\"fidelity.amswitch\"],"
+             << "\"fidelity_play_all_streamed.amcollection\",\"fidelity_attenuated.amcollection\"],"
+             << "\"events\":[],\"attenuators\":[\"fidelity.amattenuation\"],\"switches\":[\"fidelity.amswitch\"],"
              << "\"rtpc\":[\"fidelity_pitch.amrtpc\",\"fidelity_spread.amrtpc\"],\"effects\":[],\"sounds\":[";
 
         std::uint64_t loopSoundId = 0;
@@ -434,7 +462,9 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
         // The glide sound carries no catalog spec: its pitch comes from the RTPC at run time.
         ok = WriteIfChanged(sounds / "glide.json", GlideSoundJson(kFirstSoundId + 2 * catalog.size())) && ok;
 
-        ok = WriteIfChanged(sounds / "positional_sine.json", PositionalSineJson(kFirstSoundId + 2 * catalog.size() + 1)) && ok;
+        ok = WriteIfChanged(
+                 sounds / "positional_sine.json", PositionalSineJson(kFirstSoundId + 2 * catalog.size() + 1, kPositionalSineName)) &&
+            ok;
         ok = WriteIfChanged(sounds / "spread_sweep.json", SpreadSweepJson(kFirstSoundId + 2 * catalog.size() + 2)) && ok;
 
         const StimulusSpec& white = WhiteNoiseSpec();
@@ -462,7 +492,9 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
             bank << ",\"fidelity/" << spec.name << "_stream.amsound\"";
         }
 
-        ok = WriteIfChanged(sounds / "positional_sine_stream.json", PositionalSineJson(streamedToneId + 2, true)) && ok;
+        ok = WriteIfChanged(
+                 sounds / "positional_sine_stream.json", PositionalSineJson(streamedToneId + 2, kStreamedPositionalSineName, true)) &&
+            ok;
         bank << ",\"fidelity/positional_sine_stream.amsound\"";
 
         const std::string playAllStreamed =
@@ -519,6 +551,18 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
             kOnPlaySwitchContainerId, kOnPlaySwitchContainerName, { { loopSoundId }, { otherLoopId, { kSecondSwitchStateId } } },
             "UpdateOnPlay");
         ok = WriteIfChanged(containers / "fidelity_on_play.json", onPlayContainer) && ok;
+
+        const std::string attenuatedSound = PositionalSineJson(streamedToneId + 3, kAttenuatedSoundName, false, 2, kAttenuationId);
+        const std::string attenuatedCollection = CollectionJson(
+            kAttenuatedCollectionId, kAttenuatedCollectionName, { loopSoundId, otherLoopId }, 1.0, 1.0, "PlayOne", "Random",
+            "{\"avoid_repeat\":true,\"repeat_count\":1}", true);
+        const std::string attenuatedContainer = SwitchContainerJson(
+            kAttenuatedSwitchContainerId, kAttenuatedSwitchContainerName, { { loopSoundId }, { otherLoopId } }, "UpdateOnChange", true);
+        ok = WriteIfChanged(attenuators / "fidelity.json", AttenuationJson()) && ok;
+        ok = WriteIfChanged(sounds / "attenuated.json", attenuatedSound) && ok;
+        ok = WriteIfChanged(collections / "fidelity_attenuated.json", attenuatedCollection) && ok;
+        ok = WriteIfChanged(containers / "fidelity_attenuated.json", attenuatedContainer) && ok;
+        bank << ",\"fidelity/attenuated.amsound\"";
 
         bank << ",\"fidelity/glide.amsound\",\"fidelity/positional_sine.amsound\",\"fidelity/spread_sweep.amsound\","
              << "\"fidelity/hrtf_noise.amsound\"]}\n";

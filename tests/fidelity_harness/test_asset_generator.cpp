@@ -64,7 +64,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             }
 
             const std::string bank = ReadText(paths.project / "soundbanks" / "fidelity.json");
-            for (const char* list : { "events", "attenuators", "effects" })
+            for (const char* list : { "events", "effects" })
                 AM_EXPECT(bank.find("\"" + std::string(list) + "\":[]") != std::string::npos);
 
             // The glide sound's pitch and the spread sweep's spread come from these RTPCs, so the bank's list is not empty.
@@ -75,6 +75,10 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(bank.find("\"fidelity/positional_sine.amsound\"") != std::string::npos);
             AM_EXPECT(bank.find("\"fidelity/spread_sweep.amsound\"") != std::string::npos);
             AM_EXPECT(std::filesystem::exists(paths.project / "rtpc" / "fidelity_spread.json"));
+
+            AM_EXPECT(bank.find("\"attenuators\":[\"fidelity.amattenuation\"]") != std::string::npos);
+            AM_EXPECT(bank.find("\"fidelity/attenuated.amsound\"") != std::string::npos);
+            AM_EXPECT(std::filesystem::exists(paths.project / "attenuators" / "fidelity.json"));
 
             for (const ConfigVariant& variant : SurroundConfigVariants())
             {

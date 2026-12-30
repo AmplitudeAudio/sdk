@@ -45,6 +45,15 @@ namespace SparkyStudios::Audio::Amplitude
     /// The time constant of the Doppler factors, in milliseconds.
     static constexpr AmTime kDopplerSmoothingTime = 100.0;
 
+    /// How long a sound has to stay out of range before it loses its real channel, in milliseconds. Its tails ring out meanwhile.
+    static constexpr AmTime kCullDelay = 500.0;
+
+    /// Whether a sound can keep its place while nothing renders it: its file may still be loading.
+    static bool IsSoundAnchorable(const SoundImpl* sound)
+    {
+        return sound != nullptr && sound->IsLoaded() && sound->GetFormat().GetSampleRate() != 0 && sound->GetFormat().GetFramesCount() != 0;
+    }
+
     // Removes this channel state from all lists.
     void ChannelInternalState::Remove()
     {
@@ -63,6 +72,8 @@ namespace SparkyStudios::Audio::Amplitude
         _realChannel._pitch = 1.0f;
         _realChannel._playSpeed = 1.0f;
         ClearVirtualLayers();
+        _outOfRange = false;
+        _outOfRangeTime = 0.0;
 
         _motion = {};
         _dopplerFactors.clear();
@@ -358,10 +369,10 @@ namespace SparkyStudios::Audio::Amplitude
         BeginVirtual();
 
         // Same as a demoted paused channel: the layers are frozen here until the game resumes them.
-        const AmUInt64 now = _engine->GetMixer()->GetAudioClock();
-        LandSeeks(now);
+        const AmUInt64 clock = GetVirtualClock();
+        LandSeeks(clock);
         for (VirtualLayer& layer : _virtualLayers)
-            ReanchorLayer(layer, now);
+            ReanchorLayer(layer, clock);
 
         _virtualPaused = true;
         _channelState = eChannelPlaybackState_Paused;
@@ -664,6 +675,81 @@ namespace SparkyStudios::Audio::Amplitude
             Promote(AM_MAX(kStealFade, _fadeInEndTime - _engine->GetTotalTime())); // The rest of the fade.
     }
 
+    void ChannelInternalState::SetOutOfRange(bool outOfRange, AmTime delta)
+    {
+        // It starts to count from the first frame out of range.
+        _outOfRangeTime = _outOfRange && outOfRange ? _outOfRangeTime + delta : 0.0;
+        _outOfRange = outOfRange;
+    }
+
+    bool ChannelInternalState::ShouldCull() const
+    {
+        return _outOfRange && _outOfRangeTime >= kCullDelay && Playing() && Valid();
+    }
+
+    bool ChannelInternalState::CanVirtualize() const
+    {
+        if (_startExpected)
+        {
+            if (_sound != nullptr)
+                return IsSoundAnchorable(_sound);
+
+            if (_collection != nullptr)
+                return AreSoundsAnchorable(*_collection);
+
+            // One that is silent until its switch changes has no sound to look at.
+            const std::vector<SwitchContainerItem>& items = _switchContainer->GetSoundObjects(GetStartingSwitchState());
+            if (items.empty())
+                return _switchContainer->GetDefinition()->update_behavior() == SwitchContainerUpdateBehavior_UpdateOnChange;
+
+            return std::ranges::all_of(
+                items,
+                [this](const SwitchContainerItem& item)
+                {
+                    if (const auto* collection = static_cast<const CollectionImpl*>(_engine->GetCollectionHandle(item.m_id)))
+                        return AreSoundsAnchorable(*collection);
+
+                    return IsSoundAnchorable(static_cast<const SoundImpl*>(_engine->GetSoundHandle(item.m_id)));
+                });
+        }
+
+        // The same layers as CaptureLayers(). Without any, a collection may be about to start its next sound.
+        bool hasLayers = false;
+        for (const RealChannel::LayerData& data : _realChannel._layers | std::views::values)
+        {
+            if (data.stopping || data.soundInstance == nullptr)
+                continue;
+
+            AmUInt64 position = 0;
+            if (!IsSoundAnchorable(data.soundInstance->GetSoundImpl()) ||
+                !_realChannel._mixer->GetVoicePosition(_realChannel._channelId, data.mixerLayerId, position))
+                return false;
+
+            hasLayers = true;
+        }
+
+        return hasLayers || WaitsForSwitch();
+    }
+
+    bool ChannelInternalState::AreSoundsAnchorable(const CollectionImpl& collection) const
+    {
+        return std::ranges::all_of(
+            collection.GetSounds(),
+            [this](const AmSoundID sound)
+            {
+                return IsSoundAnchorable(static_cast<const SoundImpl*>(_engine->GetSoundHandle(sound)));
+            });
+    }
+
+    void ChannelInternalState::Virtualize(ChannelInternalState* freeVirtual)
+    {
+        AMPLITUDE_ASSERT(_realChannel.Valid());
+        AMPLITUDE_ASSERT(!freeVirtual->_realChannel.Valid());
+
+        Demote();
+        std::swap(_realChannel._channelId, freeVirtual->_realChannel._channelId);
+    }
+
     EngineImpl* ChannelInternalState::ResolveEngine()
     {
         return amEngine;
@@ -682,15 +768,11 @@ namespace SparkyStudios::Audio::Amplitude
         const VirtualLayer& layer, VirtualCursor& cursor, AmUInt64 position, AmUInt64 clock, std::optional<AmUInt32> passesLeft) const
     {
         const SoundImpl* sound = layer.GetSound();
-
-        // Its file may still be loading.
-        if (!sound->IsLoaded())
+        const AmUInt32 outputRate = _engine->GetMixer()->GetOutputSampleRate();
+        if (!IsSoundAnchorable(sound) || outputRate == 0)
             return false;
 
         const SoundFormat& format = sound->GetFormat();
-        const AmUInt32 outputRate = _engine->GetMixer()->GetOutputSampleRate();
-        if (format.GetSampleRate() == 0 || format.GetFramesCount() == 0 || outputRate == 0)
-            return false;
 
         // The pitch of the real channel is not updated while virtual. The lower bound is the one of a voice.
         const AmReal32 speed = AM_MAX(WithEntryPitch(layer.GetSettings(), _pitch) * _realChannel._playSpeed, 0.001f);
@@ -1243,6 +1325,12 @@ namespace SparkyStudios::Audio::Amplitude
         return _virtualLayers.empty() && !WaitsForSwitch();
     }
 
+    AmUInt64 ChannelInternalState::GetVirtualClock() const
+    {
+        const AmUInt64 now = _engine->GetMixer()->GetAudioClock();
+        return _hasScheduledCommand ? AM_MIN(now, _scheduledCommandFrame) : now;
+    }
+
     void ChannelInternalState::BeginVirtual()
     {
         if (_begun || !_virtual || (!Playing() && _channelState != eChannelPlaybackState_FadingIn))
@@ -1666,10 +1754,10 @@ namespace SparkyStudios::Audio::Amplitude
                 // First: a container whose last layer just ended may have others to play in the new state.
                 FollowSwitch();
 
-                const AmUInt64 now = _engine->GetMixer()->GetAudioClock();
-                LandSeeks(now);
-                AdvanceVirtualLayers(now);
-                if (DropEndedLayers(now))
+                const AmUInt64 clock = GetVirtualClock();
+                LandSeeks(clock);
+                AdvanceVirtualLayers(clock);
+                if (DropEndedLayers(clock))
                     EndVirtual();
             }
             break;
@@ -1986,6 +2074,12 @@ namespace SparkyStudios::Audio::Amplitude
         return StartVoices(layers, options);
     }
 
+    AmObjectID ChannelInternalState::GetStartingSwitchState() const
+    {
+        const AmObjectID stateId = _switchContainer->GetSwitch()->GetState().m_id;
+        return stateId != kAmInvalidObjectId ? stateId : _switchContainer->GetDefinition()->default_switch_state();
+    }
+
     bool ChannelInternalState::PlaySwitchContainer()
     {
         AMPLITUDE_ASSERT(_switchContainer != nullptr);
@@ -1996,8 +2090,7 @@ namespace SparkyStudios::Audio::Amplitude
 
         _channelState = eChannelPlaybackState_Playing;
 
-        const auto& [stateId, stateName] = _switchContainer->GetSwitch()->GetState();
-        _playingSwitchContainerStateId = stateId != kAmInvalidObjectId ? stateId : definition->default_switch_state();
+        _playingSwitchContainerStateId = GetStartingSwitchState();
         const std::vector<SwitchContainerItem>& items = _switchContainer->GetSoundObjects(_playingSwitchContainerStateId);
 
         if (IsReal())

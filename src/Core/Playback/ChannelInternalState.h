@@ -351,6 +351,42 @@ namespace SparkyStudios::Audio::Amplitude
         }
 
         /**
+         * @brief Tells whether this channel is too far from its listener to be heard (once per frame).
+         *
+         * @param[in] outOfRange Whether it cannot be heard because of its distance only.
+         * @param[in] delta The time elapsed since the last frame, in milliseconds.
+         */
+        void SetOutOfRange(bool outOfRange, AmTime delta);
+
+        /**
+         * @brief Whether this real channel has been out of range for long enough to give its real channel back.
+         *
+         * Only while it plays: one that is paused or fading keeps its real channel.
+         */
+        [[nodiscard]] bool ShouldCull() const;
+
+        /**
+         * @brief Whether this channel is virtual and out of range: it must not be given a real channel.
+         */
+        [[nodiscard]] AM_INLINE bool IsCulled() const
+        {
+            return _outOfRange && _virtual && !IsReal();
+        }
+
+        /**
+         * @brief Whether this channel can keep its place without a real channel: everything it plays, or may play if it did
+         * not start yet, has to be loaded. Selects no sound.
+         */
+        [[nodiscard]] bool CanVirtualize() const;
+
+        /**
+         * @brief Makes this real channel virtual, and gives its real channel to a free virtual one.
+         *
+         * @param[in] freeVirtual The channel to give it to. It belongs to the list of free real channels from there.
+         */
+        void Virtualize(ChannelInternalState* freeVirtual);
+
+        /**
          * @brief Gets the layers of a virtual channel.
          */
         [[nodiscard]] AM_INLINE const std::vector<VirtualLayer>& GetVirtualLayers() const
@@ -881,6 +917,16 @@ namespace SparkyStudios::Audio::Amplitude
         // Drops the virtual layers that ended at the given clock. Returns whether the channel ended with them.
         bool DropEndedLayers(AmUInt64 clock);
 
+        // Gets the clock the layers of a virtual channel run until: once the audio clock reached a scheduled command, they do not
+        // go past it. It is carried out later in the frame, unless the channel ended before it.
+        [[nodiscard]] AmUInt64 GetVirtualClock() const;
+
+        // Whether all the sounds of a collection can keep their place while virtual.
+        [[nodiscard]] bool AreSoundsAnchorable(const CollectionImpl& collection) const;
+
+        // Gets the state a switch container starts with.
+        [[nodiscard]] AmObjectID GetStartingSwitchState() const;
+
         // Queues the Begin event of a virtual channel once the clock reached its start. To call before its layers change.
         void BeginVirtual();
 
@@ -976,6 +1022,10 @@ namespace SparkyStudios::Audio::Amplitude
 
         // Whether the channel keeps its place while it has no real channel. True even when it has no layer.
         bool _virtual = false;
+
+        // Whether the channel is too far from its listener to be heard, and for how long without interruption.
+        bool _outOfRange = false;
+        AmTime _outOfRangeTime = 0.0;
 
         // Whether this channel is currently playing, stopped, fading out, etc.
         eChannelPlaybackState _channelState;

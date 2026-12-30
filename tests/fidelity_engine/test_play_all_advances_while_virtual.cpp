@@ -13,7 +13,6 @@
 // limitations under the License.
 
 #include <algorithm>
-#include <filesystem>
 #include <vector>
 
 #include "EngineRenderUtils.h"
@@ -27,8 +26,6 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
     namespace
     {
-        namespace fs = std::filesystem;
-
         /// Renders blocks without any frame of the game, until the clock gets there.
         void HitchUntil(AmUInt64 clock)
         {
@@ -68,28 +65,6 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             const std::vector<VirtualLayer>& layers = channel.GetState()->GetVirtualLayers();
             return IsVirtual(channel) && layers.size() == 1 && layers[0].cursor.HasEnded(amEngine->GetAudioClock());
         }
-
-        /// A copy of the assets without some of the files of the sounds.
-        class AssetsWithout
-        {
-        public:
-            AssetsWithout(const char* name, const std::vector<const char*>& files)
-                : path(fs::temp_directory_path() / name)
-            {
-                fs::remove_all(path);
-                fs::copy(kDefaultAssetsPath, path, fs::copy_options::recursive);
-                for (const char* file : files)
-                    AM_UNUSED(fs::remove(path / "data" / "fidelity" / file));
-            }
-
-            ~AssetsWithout()
-            {
-                std::error_code error;
-                fs::remove_all(path, error);
-            }
-
-            fs::path path;
-        };
 
         /// A channel that plays a collection, and loses its real channel two frames later.
         struct VirtualPlay
