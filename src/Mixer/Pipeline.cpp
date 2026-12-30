@@ -298,6 +298,70 @@ namespace SparkyStudios::Audio::Amplitude
         return true;
     }
 
+    namespace
+    {
+        using NodeMap = std::unordered_map<AmObjectID, const PipelineNodeDefinition*>;
+
+        // Walks back from a node. A node maps to false in `visited` while its providers are being walked, so meeting it again
+        // is a cycle.
+        bool IsAttenuated(const NodeMap& nodes, AmObjectID id, std::unordered_map<AmObjectID, bool>& visited)
+        {
+            if (const auto it = visited.find(id); it != visited.end())
+                return it->second;
+
+            const auto nodeIt = nodes.find(id);
+            if (nodeIt == nodes.end() || nodeIt->second->name() == nullptr)
+                return false;
+
+            const auto* node = nodeIt->second;
+            const auto name = node->name()->string_view();
+
+            // What reaches this node's consumer is attenuated, whatever feeds it.
+            if (name == "Attenuation")
+                return true;
+
+            const auto* inputs = node->consume();
+            if (name == "Input" || inputs == nullptr || inputs->size() == 0)
+                return false;
+
+            visited[id] = false;
+
+            for (const auto providerId : *inputs)
+                if (!IsAttenuated(nodes, providerId, visited))
+                    return false;
+
+            visited[id] = true;
+            return true;
+        }
+    } // namespace
+
+    bool PipelineAttenuatesEveryPath(const PipelineDefinition* definition)
+    {
+        if (definition == nullptr || definition->nodes() == nullptr)
+            return false;
+
+        NodeMap nodes;
+        const PipelineNodeDefinition* output = nullptr;
+
+        for (const auto* node : *definition->nodes())
+        {
+            // With a repeated id, the graph walked here may not be the one the instance runs.
+            if (!nodes.emplace(node->id(), node).second)
+                return false;
+
+            if (node->name() != nullptr && node->name()->string_view() == "Output")
+            {
+                if (output != nullptr)
+                    return false;
+
+                output = node;
+            }
+        }
+
+        std::unordered_map<AmObjectID, bool> visited;
+        return output != nullptr && IsAttenuated(nodes, output->id(), visited);
+    }
+
     PipelineImpl::~PipelineImpl()
     {}
 
@@ -428,6 +492,7 @@ namespace SparkyStudios::Audio::Amplitude
     {
         m_id = definition->id();
         m_name = definition->name()->str();
+        _attenuatesEveryPath = PipelineAttenuatesEveryPath(definition);
 
         return true;
     }

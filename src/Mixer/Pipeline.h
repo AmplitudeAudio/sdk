@@ -87,6 +87,16 @@ namespace SparkyStudios::Audio::Amplitude
         bool _hasConfiguration = false;
     };
 
+    /**
+     * @brief Whether every path from the input node to the output node goes through an Attenuation node.
+     *
+     * A node is matched by the name "Attenuation", and is trusted without looking at what feeds it.
+     *
+     * False when the graph is broken (no or several output nodes, duplicate node id, unknown id, missing input list, cycle),
+     * as nothing is proven then.
+     */
+    [[nodiscard]] bool PipelineAttenuatesEveryPath(const PipelineDefinition* definition);
+
     class PipelineImpl final
         : public Pipeline
         , public AssetImpl<AmPipelineID, PipelineDefinition>
@@ -121,6 +131,17 @@ namespace SparkyStudios::Audio::Amplitude
          * @copydoc AssetImpl::GetDefinition
          */
         [[nodiscard]] const PipelineDefinition* GetDefinition() const override;
+
+        /**
+         * @brief The PipelineAttenuatesEveryPath() of the loaded definition.
+         */
+        [[nodiscard]] AM_INLINE bool AttenuatesEveryPath() const
+        {
+            return _attenuatesEveryPath;
+        }
+
+    private:
+        bool _attenuatesEveryPath = false;
     };
 } // namespace SparkyStudios::Audio::Amplitude
 
