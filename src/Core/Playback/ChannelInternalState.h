@@ -821,6 +821,10 @@ namespace SparkyStudios::Audio::Amplitude
         // Starts the sounds of a state together. Each one takes the fade-in of its entry when the switch entered that state.
         bool PlaySwitchContainerState(const std::vector<SwitchContainerItem>& items, bool entersState = false);
 
+        // Moves a switch container to the current state of its switch, if it changed: items that continue keep their layer, the
+        // others make way for the new ones. Real layers fade; virtual ones, which nobody hears, do not.
+        void FollowSwitch();
+
         // Starts a channel that was paused before it ever started. It plays from its beginning.
         void ResumeExpectedStart(AmTime fadeIn, AmUInt64 clock);
 
@@ -850,6 +854,9 @@ namespace SparkyStudios::Audio::Amplitude
 
         // Makes the channel virtual, with the given layers at their beginning. Fails when one of them cannot be anchored.
         bool StartVirtual(std::vector<VirtualLayer> layers);
+
+        // Adds layers that start now, or at the scheduled start, to a virtual channel. Adds none when one cannot be anchored.
+        bool AddVirtualLayers(std::vector<VirtualLayer> layers);
 
         // Makes a virtual layer of everything the real channel plays. Fails, with no layer, when one cannot be anchored.
         bool CaptureLayers();
@@ -938,7 +945,8 @@ namespace SparkyStudios::Audio::Amplitude
         // The audio-clock frame the pending channel was scheduled to start at; consumed by the first Play.
         AmUInt64 _scheduledStartFrame = kVoiceAsap;
 
-        // The fade-in, in milliseconds, of a channel resumed before it started; consumed by the first voice.
+        // The fade-in, in milliseconds, of a channel resumed before it started; consumed by its first voices or
+        // virtual layers.
         AmTime _startFadeIn = 0.0;
 
         // Whether a Stop event is still owed once the voice's fade-out event arrives.

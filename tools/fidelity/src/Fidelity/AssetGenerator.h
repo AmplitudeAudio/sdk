@@ -71,7 +71,9 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
 
     /// Engine name of a 2D switch container that follows its switch: a 997 Hz loop for each of its two states.
     constexpr const char* kSwitchContainerName = "fidelity.switch_container";
-    /// Same container, with the first tone, not looped, for its first state.
+    /// Same container, but one that only reads its switch when it is played.
+    constexpr const char* kOnPlaySwitchContainerName = "fidelity.switch_container_on_play";
+    /// kSwitchContainerName, with the first tone, not looped, for its first state.
     constexpr const char* kOneShotSwitchContainerName = "fidelity.switch_container_one_shot";
     /// Same container, with the first tone and the looped one, which lasts longer, both for its first state.
     constexpr const char* kLayeredSwitchContainerName = "fidelity.switch_container_layered";

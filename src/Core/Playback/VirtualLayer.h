@@ -78,6 +78,9 @@ namespace SparkyStudios::Audio::Amplitude
         /// now is its actual start, whatever the clock did in between.
         bool justStarted = false;
 
+        /// The fade-in, in milliseconds, the game asked for when this layer started or was resumed. It runs from the anchor.
+        AmTime fadeIn = 0.0;
+
         /// Passes left of a finite loop, counting the current one. Empty means the full count of the sound.
         std::optional<AmUInt32> passesLeft;
 

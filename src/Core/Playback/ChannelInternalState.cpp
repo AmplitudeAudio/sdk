@@ -14,6 +14,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <functional>
+#include <iterator>
 #include <ranges>
 #include <utility>
 
@@ -765,15 +767,19 @@ namespace SparkyStudios::Audio::Amplitude
         // The layers were frozen while paused: they run again from here.
         const AmUInt64 now = _engine->GetMixer()->GetAudioClock();
         for (VirtualLayer& layer : _virtualLayers)
+        {
             ReanchorLayer(layer, layer.cursor.GetAnchorClock(), now);
+            layer.fadeIn = fadeIn; // For the voice it gets if it is promoted meanwhile.
+        }
 
         _virtualPaused = false;
         _channelState = eChannelPlaybackState_Playing;
 
         if (!IsReal())
         {
-            _startFadeIn = fadeIn; // For the voice it gets if it is promoted meanwhile.
             _awaitsRealChannel = !_virtual;
+            if (_awaitsRealChannel)
+                _startFadeIn = fadeIn; // It starts over, without any layer to resume.
         }
         else if (!Promote(fadeIn))
         {
@@ -797,17 +803,15 @@ namespace SparkyStudios::Audio::Amplitude
 
     bool ChannelInternalState::ResumeVirtualLayers(AmTime fadeIn)
     {
+        // The switch may have changed, and the clock reached the end of a layer, since the last UpdateState().
+        FollowSwitch();
         const AmUInt64 now = _engine->GetMixer()->GetAudioClock();
-
-        // The clock may have reached the end of a layer since the last UpdateState().
         AdvanceVirtualLayers(now);
         if (DropEndedLayers(now))
         {
             EndVirtual();
             return false;
         }
-
-        const AmTime startFadeIn = std::exchange(_startFadeIn, 0.0);
 
         std::vector<RealChannelPlayOptions> options;
         for (VirtualLayer& layer : _virtualLayers)
@@ -820,7 +824,7 @@ namespace SparkyStudios::Audio::Amplitude
             {
                 // Its actual start: nothing to catch up with, and no fade but the one of the game.
                 layerOptions.startPosition = layer.cursor.GetAnchorPosition();
-                layerOptions.fadeIn = startFadeIn;
+                layerOptions.fadeIn = layer.fadeIn;
                 AttachScheduledCommand(layerOptions);
                 continue;
             }
@@ -830,7 +834,7 @@ namespace SparkyStudios::Audio::Amplitude
                 // Scheduled to start later: the voice starts it then, as if the channel had always been real.
                 layerOptions.startPositionClock = anchorClock;
                 layerOptions.startFrame = anchorClock;
-                layerOptions.fadeIn = startFadeIn;
+                layerOptions.fadeIn = layer.fadeIn;
             }
             else
             {
@@ -839,7 +843,7 @@ namespace SparkyStudios::Audio::Amplitude
 
                 const AmTime elapsed =
                     static_cast<AmTime>(now - anchorClock) * kAmSecond / static_cast<AmTime>(_engine->GetMixer()->GetOutputSampleRate());
-                layerOptions.fadeIn = AM_MAX(fadeIn, startFadeIn - elapsed);
+                layerOptions.fadeIn = AM_MAX(fadeIn, layer.fadeIn - elapsed);
             }
 
             AttachScheduledCommand(layerOptions);
@@ -908,6 +912,12 @@ namespace SparkyStudios::Audio::Amplitude
     {
         ClearVirtualLayers();
 
+        _virtual = AddVirtualLayers(std::move(layers));
+        return _virtual;
+    }
+
+    bool ChannelInternalState::AddVirtualLayers(std::vector<VirtualLayer> layers)
+    {
         // A scheduled start is not heard before its frame.
         AmUInt64 clock = _engine->GetMixer()->GetAudioClock();
         if (_scheduledStartFrame != kVoiceAsap)
@@ -919,11 +929,17 @@ namespace SparkyStudios::Audio::Amplitude
                 return false;
 
             layer.justStarted = true;
+            layer.fadeIn = _startFadeIn;
         }
 
-        _virtualLayers = std::move(layers);
-        _virtual = true;
-        _scheduledStartFrame = kVoiceAsap;
+        // Without any layer, the channel has not started yet.
+        if (!layers.empty())
+        {
+            _scheduledStartFrame = kVoiceAsap;
+            _startFadeIn = 0.0;
+        }
+
+        std::ranges::move(layers, std::back_inserter(_virtualLayers));
         return true;
     }
 
@@ -960,7 +976,6 @@ namespace SparkyStudios::Audio::Amplitude
                 return;
 
             layer = std::move(*next);
-            _startFadeIn = 0.0; // It was for the sound that ended.
         }
     }
 
@@ -1106,62 +1121,92 @@ namespace SparkyStudios::Audio::Amplitude
             _roomGains[_room.GetId()] = _room.GetGain() * gain;
         }
 
-        // Update sounds if playing a switch container. A virtual one follows its switch once it is real.
-        if (_switchContainer != nullptr && IsReal() && _channelState != eChannelPlaybackState_FadingIn &&
-            _channelState != eChannelPlaybackState_FadingOut)
-        {
-            const SwitchContainerDefinition* definition = _switchContainer->GetDefinition();
-            const auto switchStateId = _switchContainer->GetSwitch()->GetState().m_id;
-
-            if (switchStateId != kAmInvalidObjectId && switchStateId != _playingSwitchContainerStateId &&
-                definition->update_behavior() == SwitchContainerUpdateBehavior_UpdateOnChange)
-            {
-                const std::vector<SwitchContainerItem>& previousItems = _switchContainer->GetSoundObjects(_playingSwitchContainerStateId);
-                std::vector<SwitchContainerItem> nextItems = _switchContainer->GetSoundObjects(switchStateId);
-
-                // Build a map for faster layer lookup, before the outgoing items' layers are faded out. Several items can play the
-                // same sound object: each of them takes its own layer out of the map.
-                std::unordered_multimap<AmObjectID, AmUInt32> soundToLayer;
-                for (const auto& [layerId, layerData] : _realChannel._layers)
-                    if (!layerData.stopping)
-                        soundToLayer.emplace(layerData.soundInstance->GetSettings().m_id, layerId);
-
-                for (const auto& item : previousItems)
-                {
-                    const auto layer = soundToLayer.extract(item.m_id);
-
-                    if (item.m_continueBetweenStates)
-                    {
-                        auto it = std::find_if(
-                            nextItems.begin(), nextItems.end(),
-                            [id = item.m_id](const SwitchContainerItem& nextItem)
-                            {
-                                return nextItem.m_id == id;
-                            });
-
-                        if (it != nextItems.end())
-                        {
-                            nextItems.erase(it);
-                            continue;
-                        }
-                    }
-
-                    // Old layers finish on their own and are forgotten on their Finished event.
-                    if (!layer.empty())
-                        _realChannel.FadeOutLayer(layer.mapped(), item.m_fadeOutDuration, item.m_fadeOutAlgorithm);
-                }
-
-                _previousSwitchContainerStateId = _playingSwitchContainerStateId;
-                PlaySwitchContainerState(nextItems, true);
-                _playingSwitchContainerStateId = switchStateId;
-
-                _channelState = eChannelPlaybackState_Playing;
-            }
-        }
+        // A virtual channel follows its switch from UpdateState(), before it looks for the layers that ended.
+        if (IsReal())
+            FollowSwitch();
 
         // Fades render in the voice; the channel only needs to know when a fade-in is over.
         if (_channelState == eChannelPlaybackState_FadingIn && currentTime >= _fadeInEndTime)
             _channelState = eChannelPlaybackState_Playing;
+    }
+
+    void ChannelInternalState::FollowSwitch()
+    {
+        if (_switchContainer == nullptr || _channelState == eChannelPlaybackState_FadingIn ||
+            _channelState == eChannelPlaybackState_FadingOut)
+            return;
+
+        const auto switchStateId = _switchContainer->GetSwitch()->GetState().m_id;
+        if (switchStateId == kAmInvalidObjectId || switchStateId == _playingSwitchContainerStateId ||
+            _switchContainer->GetDefinition()->update_behavior() != SwitchContainerUpdateBehavior_UpdateOnChange)
+            return;
+
+        const std::vector<SwitchContainerItem>& previousItems = _switchContainer->GetSoundObjects(_playingSwitchContainerStateId);
+        std::vector<SwitchContainerItem> nextItems = _switchContainer->GetSoundObjects(switchStateId);
+
+        // Build a map for faster layer lookup, before the outgoing items' layers are faded out. Several items can play the
+        // same sound object: each of them takes its own layer out of the map. A virtual layer is known by its index.
+        std::unordered_multimap<AmObjectID, AmUInt32> soundToLayer;
+        if (_virtual)
+        {
+            for (AmUInt32 index = 0; index < _virtualLayers.size(); ++index)
+                soundToLayer.emplace(_virtualLayers[index].GetSettings().m_id, index);
+        }
+        else
+        {
+            for (const auto& [layerId, layerData] : _realChannel._layers)
+                if (!layerData.stopping)
+                    soundToLayer.emplace(layerData.soundInstance->GetSettings().m_id, layerId);
+        }
+
+        std::vector<AmUInt32> droppedLayers;
+        for (const auto& item : previousItems)
+        {
+            const auto layer = soundToLayer.extract(item.m_id);
+
+            if (item.m_continueBetweenStates)
+            {
+                auto it = std::find_if(
+                    nextItems.begin(), nextItems.end(),
+                    [id = item.m_id](const SwitchContainerItem& nextItem)
+                    {
+                        return nextItem.m_id == id;
+                    });
+
+                if (it != nextItems.end())
+                {
+                    nextItems.erase(it);
+                    continue;
+                }
+            }
+
+            if (layer.empty())
+                continue;
+
+            // Old layers finish on their own and are forgotten on their Finished event. Virtual ones have nothing to fade.
+            if (_virtual)
+                droppedLayers.push_back(layer.mapped());
+            else
+                _realChannel.FadeOutLayer(layer.mapped(), item.m_fadeOutDuration, item.m_fadeOutAlgorithm);
+        }
+
+        _previousSwitchContainerStateId = _playingSwitchContainerStateId;
+        if (_virtual)
+        {
+            std::ranges::sort(droppedLayers, std::greater{});
+            for (const AmUInt32 index : droppedLayers)
+                _virtualLayers.erase(_virtualLayers.begin() + index);
+
+            AM_UNUSED(AddVirtualLayers(BuildSwitchLayers(nextItems)));
+        }
+        else
+        {
+            PlaySwitchContainerState(nextItems, true);
+        }
+
+        _playingSwitchContainerStateId = switchStateId;
+
+        _channelState = eChannelPlaybackState_Playing;
     }
 
     AmObjectID ChannelInternalState::GetPlayingObjectId() const
@@ -1329,6 +1374,9 @@ namespace SparkyStudios::Audio::Amplitude
             }
             else
             {
+                // First: a container whose last layer just ended may have others to play in the new state.
+                FollowSwitch();
+
                 const AmUInt64 now = _engine->GetMixer()->GetAudioClock();
                 AdvanceVirtualLayers(now);
                 if (DropEndedLayers(now))

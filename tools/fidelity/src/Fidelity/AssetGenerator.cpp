@@ -45,6 +45,7 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
         constexpr std::uint64_t kEntryFadesSwitchContainerId = 9212;
         constexpr std::uint64_t kSharedSoundSwitchContainerId = 9213;
         constexpr std::uint64_t kPlayOneCollectionId = 9214;
+        constexpr std::uint64_t kOnPlaySwitchContainerId = 9215;
 
         bool WriteIfChanged(const std::filesystem::path& path, std::string_view content)
         {
@@ -274,7 +275,11 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
             bool continues = false;
         };
 
-        std::string SwitchContainerJson(std::uint64_t id, const char* name, const std::vector<SwitchEntry>& switchEntries)
+        std::string SwitchContainerJson(
+            std::uint64_t id,
+            const char* name,
+            const std::vector<SwitchEntry>& switchEntries,
+            const char* updateBehavior = "UpdateOnChange")
         {
             const auto fade = [](const EntryFade& settings)
             {
@@ -299,7 +304,7 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
             json << "{\"id\":" << id << ",\"name\":\"" << name << "\",\"effect\":0,"
                  << "\"gain\":{\"kind\":\"Static\",\"value\":1},\"pitch\":{\"kind\":\"Static\",\"value\":1},"
                  << "\"bus\":1,\"priority\":{\"kind\":\"Static\",\"value\":1},\"spatialization\":0,\"attenuation\":0,\"scope\":0,"
-                 << "\"fader\":\"Linear\",\"update_behavior\":\"UpdateOnChange\",\"switch_group\":" << kSwitchId
+                 << "\"fader\":\"Linear\",\"update_behavior\":\"" << updateBehavior << "\",\"switch_group\":" << kSwitchId
                  << ",\"default_switch_state\":" << kFirstSwitchStateId << ",\"entries\":[" << entries << "]}\n";
             return json.str();
         }
@@ -396,7 +401,8 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
         bank << "{\"id\":" << kSoundBankId << ",\"name\":\"fidelity\","
              << "\"switch_containers\":[\"fidelity.amswitchcontainer\",\"fidelity_one_shot.amswitchcontainer\","
              << "\"fidelity_layered.amswitchcontainer\",\"fidelity_collection.amswitchcontainer\","
-             << "\"fidelity_entry_fades.amswitchcontainer\",\"fidelity_shared_sound.amswitchcontainer\"],"
+             << "\"fidelity_entry_fades.amswitchcontainer\",\"fidelity_shared_sound.amswitchcontainer\","
+             << "\"fidelity_on_play.amswitchcontainer\"],"
              << "\"collections\":[\"fidelity_play_all.amcollection\",\"fidelity_play_all_broken.amcollection\","
              << "\"fidelity_collection_entry.amcollection\",\"fidelity_play_one.amcollection\"],"
              << "\"events\":[],\"attenuators\":[],\"switches\":[\"fidelity.amswitch\"],"
@@ -490,6 +496,11 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
               { firstToneId + 6, { kThirdSwitchStateId } },
               { firstToneId + 6, { kThirdSwitchStateId } } });
         ok = WriteIfChanged(containers / "fidelity_shared_sound.json", sharedSoundContainer) && ok;
+
+        const std::string onPlayContainer = SwitchContainerJson(
+            kOnPlaySwitchContainerId, kOnPlaySwitchContainerName, { { loopSoundId }, { otherLoopId, { kSecondSwitchStateId } } },
+            "UpdateOnPlay");
+        ok = WriteIfChanged(containers / "fidelity_on_play.json", onPlayContainer) && ok;
 
         bank << ",\"fidelity/glide.amsound\",\"fidelity/positional_sine.amsound\",\"fidelity/spread_sweep.amsound\","
              << "\"fidelity/hrtf_noise.amsound\"]}\n";
