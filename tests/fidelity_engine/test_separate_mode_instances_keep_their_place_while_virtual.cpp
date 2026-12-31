@@ -18,9 +18,9 @@
 
 #include <Core/Playback/ChannelInstanceInternalState.h>
 
-#include "../fidelity_engine/VirtualLayerTestUtils.h"
 #include "PureUnitTestCase.h"
 #include "TestRegistry.h"
+#include "VirtualLayerTestUtils.h"
 
 namespace SparkyStudios::Audio::Amplitude::Tests
 {
@@ -108,7 +108,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         };
     } // namespace
 
-    AM_TEST_CASE(PureUnitTestCase, core_channel_instances, separate_mode_instances_keep_their_place_while_virtual)
+    AM_TEST_CASE(PureUnitTestCase, fidelity_engine, separate_mode_instances_keep_their_place_while_virtual)
     {
     public:
         void Run() override
@@ -169,9 +169,9 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         }
     };
 
-    AM_REGISTER_TEST(core_channel_instances, separate_mode_instances_keep_their_place_while_virtual);
+    AM_REGISTER_TEST(fidelity_engine, separate_mode_instances_keep_their_place_while_virtual);
 
-    AM_TEST_CASE(PureUnitTestCase, core_channel_instances, virtual_channel_ends_with_its_last_instance)
+    AM_TEST_CASE(PureUnitTestCase, fidelity_engine, virtual_channel_ends_with_its_last_instance)
     {
     public:
         void Run() override
@@ -224,9 +224,9 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         }
     };
 
-    AM_REGISTER_TEST(core_channel_instances, virtual_channel_ends_with_its_last_instance);
+    AM_REGISTER_TEST(fidelity_engine, virtual_channel_ends_with_its_last_instance);
 
-    AM_TEST_CASE(PureUnitTestCase, core_channel_instances, removed_instance_does_not_keep_a_virtual_channel_alive)
+    AM_TEST_CASE(PureUnitTestCase, fidelity_engine, removed_instance_does_not_keep_a_virtual_channel_alive)
     {
     public:
         void Run() override
@@ -265,9 +265,9 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         }
     };
 
-    AM_REGISTER_TEST(core_channel_instances, removed_instance_does_not_keep_a_virtual_channel_alive);
+    AM_REGISTER_TEST(fidelity_engine, removed_instance_does_not_keep_a_virtual_channel_alive);
 
-    AM_TEST_CASE(PureUnitTestCase, core_channel_instances, separate_mode_instances_keep_the_passes_they_have_left)
+    AM_TEST_CASE(PureUnitTestCase, fidelity_engine, separate_mode_instances_keep_the_passes_they_have_left)
     {
     public:
         void Run() override
@@ -319,10 +319,10 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         }
     };
 
-    AM_REGISTER_TEST(core_channel_instances, separate_mode_instances_keep_the_passes_they_have_left);
+    AM_REGISTER_TEST(fidelity_engine, separate_mode_instances_keep_the_passes_they_have_left);
 
     // The sound of the channel itself does not advance while instances play.
-    AM_TEST_CASE(PureUnitTestCase, core_channel_instances, virtual_channel_without_instances_goes_on_from_its_own_place)
+    AM_TEST_CASE(PureUnitTestCase, fidelity_engine, virtual_channel_without_instances_goes_on_from_its_own_place)
     {
     public:
         void Run() override
@@ -397,9 +397,9 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         }
     };
 
-    AM_REGISTER_TEST(core_channel_instances, virtual_channel_without_instances_goes_on_from_its_own_place);
+    AM_REGISTER_TEST(fidelity_engine, virtual_channel_without_instances_goes_on_from_its_own_place);
 
-    AM_TEST_CASE(PureUnitTestCase, core_channel_instances, separate_mode_instances_do_not_advance_while_paused)
+    AM_TEST_CASE(PureUnitTestCase, fidelity_engine, separate_mode_instances_do_not_advance_while_paused)
     {
     public:
         void Run() override
@@ -466,10 +466,10 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         }
     };
 
-    AM_REGISTER_TEST(core_channel_instances, separate_mode_instances_do_not_advance_while_paused);
+    AM_REGISTER_TEST(fidelity_engine, separate_mode_instances_do_not_advance_while_paused);
 
     // Each sound of a collection starts once every instance played the one before.
-    AM_TEST_CASE(PureUnitTestCase, core_channel_instances, separate_mode_instances_play_all_the_sounds_while_virtual)
+    AM_TEST_CASE(PureUnitTestCase, fidelity_engine, separate_mode_instances_play_all_the_sounds_while_virtual)
     {
     public:
         void Run() override
@@ -523,10 +523,10 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         }
     };
 
-    AM_REGISTER_TEST(core_channel_instances, separate_mode_instances_play_all_the_sounds_while_virtual);
+    AM_REGISTER_TEST(fidelity_engine, separate_mode_instances_play_all_the_sounds_while_virtual);
 
     // The sounds of a container are not at the same place: an instance has one in each of them.
-    AM_TEST_CASE(PureUnitTestCase, core_channel_instances, separate_mode_instances_have_a_place_in_each_sound_of_a_container)
+    AM_TEST_CASE(PureUnitTestCase, fidelity_engine, separate_mode_instances_have_a_place_in_each_sound_of_a_container)
     {
     public:
         void Run() override
@@ -584,9 +584,9 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         }
     };
 
-    AM_REGISTER_TEST(core_channel_instances, separate_mode_instances_have_a_place_in_each_sound_of_a_container);
+    AM_REGISTER_TEST(fidelity_engine, separate_mode_instances_have_a_place_in_each_sound_of_a_container);
 
-    AM_TEST_CASE(PureUnitTestCase, core_channel_instances, endless_instance_goes_on_after_a_promotion)
+    AM_TEST_CASE(PureUnitTestCase, fidelity_engine, endless_instance_goes_on_after_a_promotion)
     {
     public:
         void Run() override
@@ -627,9 +627,9 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         }
     };
 
-    AM_REGISTER_TEST(core_channel_instances, endless_instance_goes_on_after_a_promotion);
+    AM_REGISTER_TEST(fidelity_engine, endless_instance_goes_on_after_a_promotion);
 
-    AM_TEST_CASE(PureUnitTestCase, core_channel_instances, instance_that_wrapped_keeps_the_passes_it_has_left)
+    AM_TEST_CASE(PureUnitTestCase, fidelity_engine, instance_that_wrapped_keeps_the_passes_it_has_left)
     {
     public:
         void Run() override
@@ -658,9 +658,9 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         }
     };
 
-    AM_REGISTER_TEST(core_channel_instances, instance_that_wrapped_keeps_the_passes_it_has_left);
+    AM_REGISTER_TEST(fidelity_engine, instance_that_wrapped_keeps_the_passes_it_has_left);
 
-    AM_TEST_CASE(PureUnitTestCase, core_channel_instances, demoted_instances_have_a_place_in_each_sound_of_a_container)
+    AM_TEST_CASE(PureUnitTestCase, fidelity_engine, demoted_instances_have_a_place_in_each_sound_of_a_container)
     {
     public:
         void Run() override
@@ -716,9 +716,9 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         }
     };
 
-    AM_REGISTER_TEST(core_channel_instances, demoted_instances_have_a_place_in_each_sound_of_a_container);
+    AM_REGISTER_TEST(fidelity_engine, demoted_instances_have_a_place_in_each_sound_of_a_container);
 
-    AM_TEST_CASE(PureUnitTestCase, core_channel_instances, instances_start_over_in_each_sound_of_a_real_collection)
+    AM_TEST_CASE(PureUnitTestCase, fidelity_engine, instances_start_over_in_each_sound_of_a_real_collection)
     {
     public:
         void Run() override
@@ -770,5 +770,5 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         }
     };
 
-    AM_REGISTER_TEST(core_channel_instances, instances_start_over_in_each_sound_of_a_real_collection);
+    AM_REGISTER_TEST(fidelity_engine, instances_start_over_in_each_sound_of_a_real_collection);
 } // namespace SparkyStudios::Audio::Amplitude::Tests
