@@ -56,14 +56,14 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AdvanceFrames(3);
             AM_EXPECT_NOT(stolen->GetState()->Stopped());
 
-            // Freeing a real channel promotes it back. Fifty BinauralHighQuality voices are slow to mix in a debug
-            // build: this waits on the class default rather than a few frames.
+            // Freeing a real channel promotes it back, once the audio thread mixed the end of its sound.
             high.Stop(0.0);
             AM_EXPECT(WaitUntil(
                 [&]()
                 {
                     return stolen->GetState()->IsReal();
-                }));
+                },
+                kMaxMixedWaitFrames));
 
             for (auto& channel : low)
                 channel.Stop(0.0);
