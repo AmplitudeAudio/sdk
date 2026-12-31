@@ -437,13 +437,6 @@ namespace SparkyStudios::Audio::Amplitude
         [[nodiscard]] const CollectionImpl* GetCollection() const;
 
         /**
-         * @brief Gets the number of times this SoundInstance have looped.
-         *
-         * @return The number of times this sound instance have looped.
-         */
-        [[nodiscard]] AmUInt32 GetCurrentLoopCount() const;
-
-        /**
          * @brief Overrides the number of remaining loop plays (0 loops forever), counting the one about to start.
          *
          * Used to resume a promoted virtual channel with only the loop passes it had left, instead of the sound's
@@ -500,7 +493,6 @@ namespace SparkyStudios::Audio::Amplitude
 
         SoundInstanceSettings _settings;
 
-        AmUInt32 _currentLoopCount;
 
         AmObjectID _id;
     };

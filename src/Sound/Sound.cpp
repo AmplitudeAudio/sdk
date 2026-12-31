@@ -351,7 +351,6 @@ namespace SparkyStudios::Audio::Amplitude
         , _effectInstance(nullptr)
         , _decoder(nullptr)
         , _settings(std::move(settings))
-        , _currentLoopCount(0)
         , _id(gLastSoundInstanceID.fetch_add(1, std::memory_order_relaxed) + 1)
     {
         if (_effect != nullptr)
@@ -566,11 +565,6 @@ namespace SparkyStudios::Audio::Amplitude
     const CollectionImpl* SoundInstance::GetCollection() const
     {
         return _collection;
-    }
-
-    AmUInt32 SoundInstance::GetCurrentLoopCount() const
-    {
-        return _currentLoopCount;
     }
 
     void SoundInstance::SetLoopCount(AmUInt32 loopCount)

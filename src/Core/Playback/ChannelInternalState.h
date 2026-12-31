@@ -42,6 +42,7 @@
 #include <SparkyStudios/Audio/Amplitude/Sound/SwitchContainer.h>
 
 #include <Mixer/RealChannel.h>
+#include <Mixer/Voice/Voice.h>
 #include <Mixer/Voice/VoiceTypes.h>
 #include <Utils/intrusive_list.h>
 
@@ -572,9 +573,9 @@ namespace SparkyStudios::Audio::Amplitude
          * @param mixerLayerId The mixer layer of the voice.
          * @param target What the fade-out ended in.
          * @param frame The audio-clock frame the fade reached zero at.
-         * @param sourcePosition The source frame the voice stopped at, for paused and released voices.
+         * @param place Where the voice stopped in its source, for paused and released voices.
          */
-        void OnVoiceFadedOut(AmUInt32 mixerLayerId, eVoiceFadeTarget target, AmUInt64 frame, AmUInt64 sourcePosition);
+        void OnVoiceFadedOut(AmUInt32 mixerLayerId, eVoiceFadeTarget target, AmUInt64 frame, const StreamPlace::Value& place);
 
         /**
          * @brief Triggers @p event at the start of the next engine frame, unless this channel was reused in between.

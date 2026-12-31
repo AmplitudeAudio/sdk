@@ -1027,14 +1027,14 @@ namespace SparkyStudios::Audio::Amplitude
         _virtual = false;
     }
 
-    /// The passes a voice has left, counting the one it is in. Empty when its sound loops forever, or does not loop.
-    static std::optional<AmUInt32> GetPassesLeft(const SoundInstance& instance)
+    /// The passes a voice has left, counting the one it is in, once it played some. Empty when its sound loops forever, or does
+    /// not loop.
+    static std::optional<AmUInt32> GetPassesLeft(const SoundInstance& instance, AmUInt32 done)
     {
         const AmUInt32 total = instance.GetSettings().m_loopCount;
         if (total == 0)
             return std::nullopt;
 
-        const AmUInt32 done = instance.GetCurrentLoopCount();
         return done < total ? total - done : 1;
     }
 
@@ -1055,16 +1055,16 @@ namespace SparkyStudios::Audio::Amplitude
 
             const SoundInstance& instance = *data.soundInstance;
             VirtualLayer layer(instance.GetSoundImpl(), instance.GetSettings(), instance.GetEffectImpl(), instance.GetCollection());
-            layer.passesLeft = GetPassesLeft(instance);
-
             // Its fade did not begin either: the next voice needs all of it.
             if (data.requestedStartFrame != kVoiceAsap && data.requestedStartFrame == clock)
                 layer.fadeIn = data.requestedFadeIn;
 
             // The channel keeps the place of everything it plays, or none.
-            AmUInt64 position = 0;
-            if (!_realChannel._mixer->GetVoicePosition(_realChannel._channelId, data.mixerLayerId, position) ||
-                !AnchorLayer(layer, position, clock))
+            const auto voicePlace = _realChannel._mixer->GetVoicePlace(_realChannel._channelId, data.mixerLayerId);
+            if (voicePlace)
+                layer.passesLeft = GetPassesLeft(instance, voicePlace->passesDone);
+
+            if (!voicePlace || !AnchorLayer(layer, voicePlace->position, clock))
             {
                 ClearVirtualLayers();
                 return false;
@@ -1893,7 +1893,8 @@ namespace SparkyStudios::Audio::Amplitude
         TriggerOnNextFrame(eChannelEvent_Stop);
     }
 
-    void ChannelInternalState::OnVoiceFadedOut(AmUInt32 mixerLayerId, eVoiceFadeTarget target, AmUInt64 frame, AmUInt64 sourcePosition)
+    void ChannelInternalState::OnVoiceFadedOut(
+        AmUInt32 mixerLayerId, eVoiceFadeTarget target, AmUInt64 frame, const StreamPlace::Value& place)
     {
         // A layer already on its way out (a switch change, a steal) says nothing about the channel's own commands.
         const bool departing = _realChannel.IsLayerStopping(mixerLayerId);
@@ -1936,9 +1937,9 @@ namespace SparkyStudios::Audio::Amplitude
                 // A voice still waiting for its scheduled start is not heard before that frame.
                 const AmUInt64 requested = _realChannel.GetRequestedStartFrame(mixerLayerId);
                 if (const SoundInstance* instance = _realChannel.GetSoundInstance(mixerLayerId); instance != nullptr)
-                    layer.passesLeft = GetPassesLeft(*instance);
+                    layer.passesLeft = GetPassesLeft(*instance, place.passesDone);
 
-                AM_UNUSED(AnchorLayer(layer, sourcePosition, requested != kVoiceAsap ? AM_MAX(frame, requested) : frame));
+                AM_UNUSED(AnchorLayer(layer, place.position, requested != kVoiceAsap ? AM_MAX(frame, requested) : frame));
                 break;
             }
             break;

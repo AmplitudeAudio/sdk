@@ -140,6 +140,7 @@ namespace SparkyStudios::Audio::Amplitude
         AmUInt64 sourcePosition = 0;                   ///< Source frame, for FadedOut{Paused, Released}.
         AmUInt32 count = 1;                            ///< Number of loops, for Looped.
         const StreamSource* stream = nullptr;          ///< For StreamSwapped / StreamDropped: identity only, never dereferenced.
+        AmUInt32 passesDone = 0;                       ///< Passes played up to sourcePosition, for FadedOut{Paused, Released}.
     };
 
     using VoiceCommandQueue = SPSCQueue<VoiceCommand, kVoiceQueueCapacity>;
@@ -173,7 +174,7 @@ namespace SparkyStudios::Audio::Amplitude
         /**
          * @brief Sets the source position of a pending event of the given kind, if any.
          */
-        void Amend(eVoiceEventKind kind, AmUInt64 sourcePosition);
+        void Amend(eVoiceEventKind kind, AmUInt64 sourcePosition, AmUInt32 passesDone);
 
         /**
          * @brief Moves pending events to @p queue in kind order, stopping at the first that does not fit.

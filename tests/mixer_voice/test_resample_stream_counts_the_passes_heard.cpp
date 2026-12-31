@@ -65,12 +65,12 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
     AM_REGISTER_TEST(mixer_voice, resample_stream_counts_the_passes_heard);
 
-    AM_TEST_CASE(DSPTestCase, mixer_voice, instance_place_keeps_both_values)
+    AM_TEST_CASE(DSPTestCase, mixer_voice, stream_place_keeps_both_values)
     {
     public:
         void Run() override
         {
-            InstancePlace place;
+            StreamPlace place;
             AM_EXPECT_NOT(place.Load().has_value());
 
             place.Store(123456789012ULL, 42);
@@ -81,9 +81,9 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             // The highest values never read as a stream that was not rendered.
             place.Store(~0ULL, ~0ULL);
             AM_EXPECT(place.Load().has_value());
-            AM_EXPECT_EQ(InstancePlace::kMaxPasses, static_cast<AmUInt64>(place.Load()->passesDone));
+            AM_EXPECT_EQ(StreamPlace::kMaxPasses, static_cast<AmUInt64>(place.Load()->passesDone));
         }
     };
 
-    AM_REGISTER_TEST(mixer_voice, instance_place_keeps_both_values);
+    AM_REGISTER_TEST(mixer_voice, stream_place_keeps_both_values);
 } // namespace SparkyStudios::Audio::Amplitude::Tests

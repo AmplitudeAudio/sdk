@@ -136,6 +136,14 @@ namespace SparkyStudios::Audio::Amplitude
         [[nodiscard]] AmUInt64 GetPassesDone(const SourceReader& reader) const;
 
         /**
+         * @brief Returns how many passes are left at @c GetSourcePosition(), counting the current one, across seeks. 0 loops
+         * forever.
+         *
+         * @param[in] reader The source reader this stream has been pulling from.
+         */
+        [[nodiscard]] AmUInt64 GetPassesLeft(const SourceReader& reader) const;
+
+        /**
          * @brief Checks whether the filter tail after the source end has been fully flushed.
          *
          * @return @c true once the stream has finished producing meaningful output.

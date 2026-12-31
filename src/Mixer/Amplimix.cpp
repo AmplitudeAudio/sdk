@@ -497,7 +497,7 @@ namespace SparkyStudios::Audio::Amplitude
         lay->releaseRequested = false;
         lay->detached.store(false, std::memory_order_relaxed);
         lay->voiceState.store(voice->GetPublishedState(), std::memory_order_relaxed);
-        lay->voicePosition.store(voice->GetPublishedPosition(), std::memory_order_relaxed);
+        lay->voicePlace.Store(voice->GetPublishedPlace());
         lay->resumesCursor.store(false, std::memory_order_relaxed);
         lay->muted = false;
         lay->stopRequested = false;
@@ -571,7 +571,7 @@ namespace SparkyStudios::Audio::Amplitude
                 lay->resumeCursor.Anchor(
                     options.startPosition, options.startPositionClock,
                     static_cast<AmReal64>(sound->format.GetSampleRate()) * speed / static_cast<AmReal64>(outputRate), 0, sound->length,
-                    options.loop);
+                    options.loop, options.loopCount);
                 lay->resumesCursor.store(true, std::memory_order_relaxed);
                 startTarget = lay->resumeCursor.PositionAt(frame);
             }
@@ -1045,18 +1045,26 @@ namespace SparkyStudios::Audio::Amplitude
 
     bool AmplimixImpl::GetVoicePosition(AmUInt32 id, AmUInt32 layer, AmUInt64& position) const
     {
-        const AmplimixLayerImpl& lay = _layers[layer & kAmplimixLayersMask];
-        if (lay.id != id || lay.slot.load(std::memory_order_acquire) != eLayerSlot::Live)
+        const std::optional<StreamPlace::Value> place = GetVoicePlace(id, layer);
+        if (!place)
             return false;
 
-        position = lay.voicePosition.load(std::memory_order_acquire);
+        position = place->position;
+        return true;
+    }
+
+    std::optional<StreamPlace::Value> AmplimixImpl::GetVoicePlace(AmUInt32 id, AmUInt32 layer) const
+    {
+        const AmplimixLayerImpl& lay = _layers[layer & kAmplimixLayersMask];
+        if (lay.id != id || lay.slot.load(std::memory_order_acquire) != eLayerSlot::Live)
+            return std::nullopt;
 
         // A streamed voice resuming a virtual cursor waits for its prefill before it renders: until it starts, it stands
         // where the cursor does, or a demotion in that window would anchor the cursor back on the frame it resumed from.
         if (lay.resumesCursor.load(std::memory_order_acquire) && lay.voiceState.load(std::memory_order_acquire) == eVoiceState::Scheduled)
-            position = lay.resumeCursor.PositionAt(GetAudioClock());
+            return StreamPlace::At(lay.resumeCursor, GetAudioClock(), lay.streamWraps + 1);
 
-        return true;
+        return lay.voicePlace.Load();
     }
 
     AmUInt64 AmplimixImpl::GetAudioClock() const
@@ -1698,8 +1706,6 @@ namespace SparkyStudios::Audio::Amplitude
             layer->loopsSeen += event.count;
             for (AmUInt32 i = 0; i < event.count; ++i)
             {
-                IncrementSoundLoopCount(sound);
-
                 // A callback may give the channel to another sound.
                 if (owned && channelState->GetRealChannel().OwnsMixerLayer(event.layer, sound))
                     channelState->Trigger(eChannelEvent_Loop);
@@ -1714,7 +1720,7 @@ namespace SparkyStudios::Audio::Amplitude
 
         case eVoiceEventKind::FadedOut:
             if (owned)
-                channelState->OnVoiceFadedOut(event.layer, event.target, event.frame, event.sourcePosition);
+                channelState->OnVoiceFadedOut(event.layer, event.target, event.frame, { event.sourcePosition, event.passesDone });
             break;
 
         case eVoiceEventKind::Ended:
@@ -1825,11 +1831,6 @@ namespace SparkyStudios::Audio::Amplitude
         return _pipeline;
     }
 
-    void AmplimixImpl::IncrementSoundLoopCount(SoundInstance* sound)
-    {
-        ++sound->_currentLoopCount;
-    }
-
     void AmplimixImpl::ExecuteCommands()
     {
         MixerCommand command;
@@ -1873,7 +1874,7 @@ namespace SparkyStudios::Audio::Amplitude
         }
 
         voice->EndBlock();
-        layer->voicePosition.store(voice->GetPublishedPosition(), std::memory_order_release);
+        layer->voicePlace.Store(voice->GetPublishedPlace());
         layer->voiceState.store(voice->GetPublishedState(), std::memory_order_release);
         voice->GetMailbox().Publish(*_voiceEvents);
         layer->ResetPipeline();
@@ -1950,8 +1951,7 @@ namespace SparkyStudios::Audio::Amplitude
             MixLayerInstanceWithGain(layer->_mixGain, outputChannels, gain, *out->buffer, *buffer, offset, frames);
 
             data.cursor = slot->stream.IsFinished() ? layer->end : slot->stream.GetSourcePosition(slot->reader);
-            slot->place.Store(
-                data.cursor, slot->stream.IsFinished() ? InstancePlace::kMaxPasses : slot->stream.GetPassesDone(slot->reader));
+            slot->place.Store(data.cursor, slot->stream.IsFinished() ? StreamPlace::kMaxPasses : slot->stream.GetPassesDone(slot->reader));
             if (report.finished)
                 lastFinish = AM_MAX(lastFinish, report.finishedFrame);
             else

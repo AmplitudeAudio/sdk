@@ -98,7 +98,7 @@ namespace SparkyStudios::Audio::Amplitude
         std::shared_ptr<FaderInstance> fadeOutCurve; // set once by FadeOutVoice(): the voice reads it until Destroy()
         AmReal32 currentSpeed = 1.0f; // smoothed pitch x play speed, audio thread
         std::atomic<eVoiceState> voiceState{ eVoiceState::Idle }; // voice state after the last block, for any thread
-        std::atomic<AmUInt64> voicePosition{ 0 }; // voice source position after the last block, for any thread
+        StreamPlace voicePlace; // where the voice is after the last block, for any thread
         VirtualCursor resumeCursor; // the virtual cursor a scheduled streamed voice resumes; written before the layer is live
         std::atomic<bool> resumesCursor{ false }; // the position of a not yet started voice follows resumeCursor
         std::atomic<AmReal32> gain; // gain
@@ -490,6 +490,13 @@ namespace SparkyStudios::Audio::Amplitude
         [[nodiscard]] bool GetVoicePosition(AmUInt32 id, AmUInt32 layer, AmUInt64& position) const;
 
         /**
+         * @brief Gets the source position last published by the voice of a layer, and the passes it played to get there.
+         *
+         * @return Empty when the layer is gone or not playing for @p id.
+         */
+        [[nodiscard]] std::optional<StreamPlace::Value> GetVoicePlace(AmUInt32 id, AmUInt32 layer) const;
+
+        /**
          * @brief Gets the number of output frames rendered since the mixer was initialized.
          */
         [[nodiscard]] AmUInt64 GetAudioClock() const;
@@ -648,8 +655,6 @@ namespace SparkyStudios::Audio::Amplitude
         {
             return _mixOutputSampleRate.load(std::memory_order_relaxed);
         }
-
-        static void IncrementSoundLoopCount(SoundInstance* sound);
 
         AmUInt32 GetLayerIndex(const AmplimixLayerImpl* layer) const;
         void ActivateLayer(AmUInt32 layerIndex);

@@ -285,4 +285,14 @@ namespace SparkyStudios::Audio::Amplitude
         const AmUInt64 seams = (ahead - played + length - 1) / length;
         return _wraps - AM_MIN(_wraps, seams);
     }
+
+    AmUInt64 ResampleStream::GetPassesLeft(const SourceReader& reader) const
+    {
+        const AmUInt32 wraps = reader.GetRemainingWraps();
+        if (wraps == SourceReader::kInfiniteWraps)
+            return 0;
+
+        // The wraps the reader made ahead of the position are still to be heard.
+        return static_cast<AmUInt64>(wraps) + 1 + (_wraps - GetPassesDone(reader));
+    }
 } // namespace SparkyStudios::Audio::Amplitude

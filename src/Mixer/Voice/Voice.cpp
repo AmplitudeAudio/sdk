@@ -75,7 +75,7 @@ namespace SparkyStudios::Audio::Amplitude
         _evictedCommands = 0;
 
         _publishedState.store(_state, std::memory_order_release);
-        _publishedPosition.store(GetReportedPosition(_slots[0], kVoiceAsap), std::memory_order_release);
+        _publishedPlace.Store(GetReportedPlace(_slots[0], kVoiceAsap));
         _publishedLate.store(0, std::memory_order_release);
         _publishedEvicted.store(0, std::memory_order_release);
         return true;
@@ -452,10 +452,15 @@ namespace SparkyStudios::Audio::Amplitude
         slot.stream.Seek(slot.reader, position);
     }
 
-    AmUInt64 Voice::GetStartPositionAt(AmUInt64 frame) const
+    AmUInt32 Voice::GetTotalPasses() const
+    {
+        return _settings.loop ? _settings.loopCount : 0;
+    }
+
+    StreamPlace::Value Voice::GetStartPlaceAt(AmUInt64 frame) const
     {
         if (_settings.startPositionClock == kVoiceAsap || frame == kVoiceAsap || frame <= _settings.startPositionClock)
-            return _settings.startPosition;
+            return { _settings.startPosition, 0 };
 
         const VoiceStreamSlot& slot = _slots[_primary];
         const AmReal64 rate = static_cast<AmReal64>(_settings.source.sampleRate) * _speed / static_cast<AmReal64>(_settings.outputRate);
@@ -463,15 +468,19 @@ namespace SparkyStudios::Audio::Amplitude
         VirtualCursor cursor;
         cursor.Anchor(
             _settings.startPosition, _settings.startPositionClock, rate, slot.reader.GetRegionStart(), slot.reader.GetRegionEnd(),
-            slot.reader.IsLooping());
+            slot.reader.IsLooping(), GetTotalPasses());
 
-        return cursor.PositionAt(frame);
+        return StreamPlace::At(cursor, frame, GetTotalPasses());
     }
 
-    AmUInt64 Voice::GetReportedPosition(const VoiceStreamSlot& slot, AmUInt64 frame) const
+    StreamPlace::Value Voice::GetReportedPlace(const VoiceStreamSlot& slot, AmUInt64 frame) const
     {
         // A streamed reader sits at its region start until StartPlaying() seeks it: report where it would start instead.
-        return _seekOnStart ? GetStartPositionAt(frame) : slot.stream.GetSourcePosition(slot.reader);
+        if (_seekOnStart)
+            return GetStartPlaceAt(frame);
+
+        return { slot.stream.GetSourcePosition(slot.reader),
+                 StreamPlace::GetPassesDone(GetTotalPasses(), slot.stream.GetPassesLeft(slot.reader)) };
     }
 
     void Voice::StartPlaying(AmUInt64 frame)
@@ -480,12 +489,16 @@ namespace SparkyStudios::Audio::Amplitude
         _started = true;
 
         // Resuming a virtual cursor: startPosition is the source frame that was heard at startPositionClock, so
-        // advance the primary reader to where the cursor would be by this actual start frame.
+        // advance the primary reader to where the cursor would be by this actual start frame, over the passes it went through.
         const bool resumesCursor = _settings.startPositionClock != kVoiceAsap && frame > _settings.startPositionClock;
         if (resumesCursor || _seekOnStart)
         {
             VoiceStreamSlot& slot = _slots[_primary];
-            slot.stream.Seek(slot.reader, GetStartPositionAt(frame));
+            const StreamPlace::Value place = GetStartPlaceAt(frame);
+            if (const AmUInt32 total = GetTotalPasses(); total != 0)
+                slot.reader.SetLoopCount(total - place.passesDone);
+
+            slot.stream.Seek(slot.reader, place.position);
             _seekOnStart = false;
         }
 
@@ -921,15 +934,15 @@ namespace SparkyStudios::Audio::Amplitude
         // While a crossfade is active, the incoming stream is the position the voice is transitioning to; report it
         // instead of the outgoing (still primary) stream's.
         const VoiceStreamSlot& slot = _crossfadeRemaining > 0 ? _slots[1 - _primary] : _slots[_primary];
-        const AmUInt64 position = GetReportedPosition(slot, _blockClock + _blockFrames);
+        const StreamPlace::Value place = GetReportedPlace(slot, _blockClock + _blockFrames);
 
         if (_positionPending)
         {
-            _mailbox.Amend(eVoiceEventKind::FadedOut, position);
+            _mailbox.Amend(eVoiceEventKind::FadedOut, place.position, place.passesDone);
             _positionPending = false;
         }
 
-        _publishedPosition.store(position, std::memory_order_release);
+        _publishedPlace.Store(place);
         _publishedLate.store(_lateCommands, std::memory_order_release);
         _publishedEvicted.store(_evictedCommands, std::memory_order_release);
         _publishedState.store(_state, std::memory_order_release);

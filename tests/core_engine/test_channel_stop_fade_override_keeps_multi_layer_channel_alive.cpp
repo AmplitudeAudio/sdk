@@ -79,7 +79,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             // there: marks it paused (game-side) while layer 1 is still fading.
             const AmplimixImpl& mixer = amEngine->GetState()->mixer;
             const AmUInt32 channelId = realChannel.GetID();
-            state->OnVoiceFadedOut(layer0MixerId, eVoiceFadeTarget::Paused, 0, 0);
+            state->OnVoiceFadedOut(layer0MixerId, eVoiceFadeTarget::Paused, 0, {});
 
             const AmUInt32 layer1MixerId = [&]() -> AmUInt32
             {
