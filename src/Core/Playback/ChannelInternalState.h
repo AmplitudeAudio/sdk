@@ -586,7 +586,7 @@ namespace SparkyStudios::Audio::Amplitude
         void Trigger(eChannelEvent event);
 
         /**
-         * @brief Triggers the Begin event when a voice starts, unless it already fired for the current play.
+         * @brief Triggers the Begin event when a voice starts, unless it, or the Stop event, already fired for the current play.
          *
          * Calls the game right away: not to be used while the channel list is walked.
          */

@@ -531,4 +531,55 @@ namespace SparkyStudios::Audio::Amplitude::Tests
     };
 
     AM_REGISTER_TEST(fidelity_engine, begin_callback_may_play_with_full_pools);
+    // The audio thread only starts a voice on its next block, which can be several frames of the game after the play.
+    AM_TEST_CASE(PureUnitTestCase, fidelity_engine, begin_never_fires_after_stop)
+    {
+    public:
+        void Run() override
+        {
+            constexpr std::uint64_t kShortFrame = 400;
+
+            for (const std::uint32_t blockSize : { 1024U, 4096U })
+            {
+                int neverBegan = 0;
+                int began = 0;
+
+                for (std::uint64_t frame = 3; frame < 14; ++frame)
+                {
+                    Channel channel;
+                    EventLog log;
+
+                    RenderSettings settings;
+                    settings.configFile = ConfigName("isolated", blockSize, 48000, ".config.amconfig");
+                    settings.blockSize = blockSize;
+                    settings.durationSamples = 16384;
+                    settings.fps = 48000.0 / kShortFrame;
+
+                    const RenderOutcome outcome = Render(
+                        kDefaultAssetsPath, settings,
+                        { { frame * kShortFrame, "play",
+                            [&]()
+                            {
+                                channel = PlayTone();
+                                log.Listen(channel);
+                            } },
+                          { (frame + 1) * kShortFrame, "stop", [&]()
+                            {
+                                channel.Stop(0.0);
+                            } } });
+                    AM_EXPECT(outcome.error.empty());
+                    AM_EXPECT(log.events == "S" || log.events == "BS");
+
+                    neverBegan += log.events == "S" ? 1 : 0;
+                    began += log.events == "BS" ? 1 : 0;
+                }
+
+                // Stopped before and after the block its voice starts on.
+                AM_EXPECT(neverBegan > 0);
+                AM_EXPECT(began > 0);
+            }
+        }
+    };
+
+    AM_REGISTER_TEST(fidelity_engine, begin_never_fires_after_stop);
 } // namespace SparkyStudios::Audio::Amplitude::Tests

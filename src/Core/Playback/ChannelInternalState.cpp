@@ -1726,6 +1726,13 @@ namespace SparkyStudios::Audio::Amplitude
 
     void ChannelInternalState::TriggerBegin()
     {
+        // The game was told that the channel stopped before the audio thread got to start its voice: it never begins. A Stop
+        // that is still queued fires after this.
+        const bool isStopQueued = std::ranges::find(_pendingEvents, eChannelEvent_Stop) != _pendingEvents.end() ||
+            (_deferredEvents & (1U << static_cast<AmUInt32>(eChannelEvent_Stop))) != 0;
+        if (_stopFired && !isStopQueued)
+            return;
+
         // The channel began while virtual, but the event is still queued: it has to come before the ones of the voice.
         const auto pending = std::ranges::find(_pendingEvents, eChannelEvent_Begin);
         if (pending != _pendingEvents.end())
