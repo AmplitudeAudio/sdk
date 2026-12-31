@@ -50,7 +50,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
             std::mt19937 random(1234);
             std::uniform_real_distribution<double> coordinate(-16.0, 16.0);
-            std::uniform_real_distribution<double> near(-6.0, 6.0);
+            std::uniform_real_distribution<double> closeBy(-6.0, 6.0);
 
             const Listener listener = amEngine->GetListener(1);
             AM_EXPECT(listener.Valid());
@@ -60,7 +60,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             for (int i = 0; i < 6000; ++i)
             {
                 // Half of the points close to the sound, where the shapes are.
-                auto& range = i % 2 == 0 ? coordinate : near;
+                auto& range = i % 2 == 0 ? coordinate : closeBy;
                 const Reference::Point local{ range(random), range(random), range(random) };
                 const double expected = model(local);
 
