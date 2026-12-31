@@ -376,6 +376,12 @@ namespace SparkyStudios::Audio::Amplitude
         return mixed;
     }
 
+    AmUInt32 AmplimixImpl::GetNextLayerId(AmUInt32 id)
+    {
+        // 0 means "no layer": when the counter wraps, the next handle of the same slot takes its place.
+        return id + 1 != 0 ? id + 1 : kAmplimixLayersCount;
+    }
+
     AmUInt32 AmplimixImpl::StartVoice(SoundData* sound, const VoiceStartOptions& options, AmUInt32 id, AmUInt32 layer)
     {
         if (sound == nullptr || sound->length == 0)
@@ -388,8 +394,11 @@ namespace SparkyStudios::Audio::Amplitude
         if (layer == 0)
         {
             for (AmUInt32 i = 0; i < kAmplimixLayersCount && layer == 0; ++i)
-                if (const AmUInt32 next = ++_nextId; next != 0 && GetLayer(next)->slot.load(std::memory_order_acquire) == eLayerSlot::Free)
-                    layer = next;
+            {
+                _nextId = GetNextLayerId(_nextId);
+                if (GetLayer(_nextId)->slot.load(std::memory_order_acquire) == eLayerSlot::Free)
+                    layer = _nextId;
+            }
 
             if (layer == 0)
             {

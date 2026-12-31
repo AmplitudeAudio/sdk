@@ -407,6 +407,11 @@ namespace SparkyStudios::Audio::Amplitude
         AmUInt32 StartVoice(SoundData* sound, const VoiceStartOptions& options, AmUInt32 id, AmUInt32 layer);
 
         /**
+         * @brief Gets the layer handle that comes after another one. Its slot is always the next one, and it is never 0.
+         */
+        [[nodiscard]] static AmUInt32 GetNextLayerId(AmUInt32 id);
+
+        /**
          * @brief Publishes the current scene of a layer, for the audio thread to use from its next block (game thread).
          *
          * Does nothing when the layer is not playing for @p id.
