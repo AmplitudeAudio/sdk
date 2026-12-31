@@ -1764,19 +1764,13 @@ namespace SparkyStudios::Audio::Amplitude
     static void CalculateGainAndPitch(
         AmReal32* gain,
         AmReal32* pitch,
-        const ListenerInternalState* listener,
-        const ChannelInternalState* channel,
         const AmReal32 soundGain,
         const AmReal32 soundPitch,
         const BusInternalState* bus,
-        const eSpatialization spatialization,
         const AmReal32 userGain)
     {
         *gain = soundGain * bus->GetGain() * userGain;
         *pitch = soundPitch;
-
-        if (spatialization != eSpatialization_None && listener != nullptr && channel != nullptr)
-            *pitch *= channel->GetDopplerFactor(listener->GetId());
     }
 
     // The gain the attenuation of a sound object gives it where it is, for its audibility.
@@ -2917,8 +2911,10 @@ namespace SparkyStudios::Audio::Amplitude
             return;
 
         CalculateGainAndPitch(
-            &gain, &pitch, listener, channel, object->GetGain().GetValue(), object->GetPitch().GetValue(), object->GetBus().GetState(),
-            object->GetSpatialization(), channel->GetUserGain());
+            &gain, &pitch, object->GetGain().GetValue(), object->GetPitch().GetValue(), object->GetBus().GetState(),
+            channel->GetUserGain());
+
+        const bool hasDoppler = object->GetSpatialization() != eSpatialization_None && listener != nullptr;
 
         const bool isEntityScope = object->GetScope() == eScope_Entity;
 
@@ -2927,7 +2923,7 @@ namespace SparkyStudios::Audio::Amplitude
 
         channel->SetGain(gain);
         channel->UpdatePriority(CalculateDistanceGain(*object, listener, *channel));
-        channel->SetPitch(pitch);
+        channel->SetPitch(pitch, hasDoppler ? channel->GetDopplerFactor(listener->GetId()) : 1.0f);
         channel->SetListener(Listener(listener));
 
         // A pipeline that lets a sound through without attenuating it can make it heard at any distance.
@@ -3465,8 +3461,7 @@ namespace SparkyStudios::Audio::Amplitude
         AmReal32 gain;
         AmReal32 pitch;
         CalculateGainAndPitch(
-            &gain, &pitch, listener, nullptr, handle->GetGain().GetValue(), handle->GetPitch().GetValue(), handle->GetBus().GetState(),
-            handle->GetSpatialization(), userGain);
+            &gain, &pitch, handle->GetGain().GetValue(), handle->GetPitch().GetValue(), handle->GetBus().GetState(), userGain);
         const AmReal32 distanceGain =
             CalculateDistanceGain(*handle, listener, isEntityScope ? entity.GetLocation() : location, isEntityScope ? entity : Entity());
         const ChannelPriority priority{ handle->GetPriority().GetValue(), gain * distanceGain };
@@ -3541,8 +3536,7 @@ namespace SparkyStudios::Audio::Amplitude
         AmReal32 gain;
         AmReal32 pitch;
         CalculateGainAndPitch(
-            &gain, &pitch, listener, nullptr, handle->GetGain().GetValue(), handle->GetPitch().GetValue(), handle->GetBus().GetState(),
-            handle->GetSpatialization(), userGain);
+            &gain, &pitch, handle->GetGain().GetValue(), handle->GetPitch().GetValue(), handle->GetBus().GetState(), userGain);
         const AmReal32 distanceGain =
             CalculateDistanceGain(*handle, listener, isEntityScope ? entity.GetLocation() : location, isEntityScope ? entity : Entity());
         const ChannelPriority priority{ handle->GetPriority().GetValue(), gain * distanceGain };
@@ -3616,8 +3610,7 @@ namespace SparkyStudios::Audio::Amplitude
         AmReal32 gain;
         AmReal32 pitch;
         CalculateGainAndPitch(
-            &gain, &pitch, listener, nullptr, handle->GetGain().GetValue(), handle->GetPitch().GetValue(), handle->GetBus().GetState(),
-            handle->GetSpatialization(), userGain);
+            &gain, &pitch, handle->GetGain().GetValue(), handle->GetPitch().GetValue(), handle->GetBus().GetState(), userGain);
         const AmReal32 distanceGain =
             CalculateDistanceGain(*handle, listener, isEntityScope ? entity.GetLocation() : location, isEntityScope ? entity : Entity());
         const ChannelPriority priority{ handle->GetPriority().GetValue(), gain * distanceGain };

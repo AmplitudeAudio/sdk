@@ -97,6 +97,7 @@ namespace SparkyStudios::Audio::Amplitude
             , _gain(1.0f)
             , _realGain(1.0f)
             , _pitch(1.0f)
+            , _pitchWithoutDoppler(1.0f)
             , _cachedPriority()
             , _priorityDirty(true)
             , _location()
@@ -277,7 +278,13 @@ namespace SparkyStudios::Audio::Amplitude
             return _gain;
         }
 
-        void SetPitch(AmReal32 pitch);
+        /**
+         * @brief Sets the pitch of this channel.
+         *
+         * @param pitch The pitch, without the Doppler effect. A virtual channel follows the clock at this one.
+         * @param dopplerFactor The factor of the Doppler effect, only heard on a real channel.
+         */
+        void SetPitch(AmReal32 pitch, AmReal32 dopplerFactor = 1.0f);
 
         [[nodiscard]] AmReal32 GetPitch() const;
 
@@ -1125,8 +1132,9 @@ namespace SparkyStudios::Audio::Amplitude
         AmReal32 _gain;
         AmReal32 _realGain;
 
-        // The pitch of this channel.
+        // The pitch of this channel, with and without the Doppler effect.
         AmReal32 _pitch;
+        AmReal32 _pitchWithoutDoppler;
 
         // Kept for the voices started later: a mixer layer still has the values of the last voice it rendered.
         AmReal32 _obstruction = 0.0f;

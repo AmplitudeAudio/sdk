@@ -104,6 +104,7 @@ namespace SparkyStudios::Audio::Amplitude
         _distanceGain.reset();
         _priorityDirty = true;
         _pitch = 1.0f;
+        _pitchWithoutDoppler = 1.0f;
         _obstruction = 0.0f;
         _occlusion = 0.0f;
         _roomGains.clear();
@@ -663,14 +664,15 @@ namespace SparkyStudios::Audio::Amplitude
         _realChannel.SetGain(gain);
     }
 
-    void ChannelInternalState::SetPitch(AmReal32 pitch)
+    void ChannelInternalState::SetPitch(AmReal32 pitch, AmReal32 dopplerFactor)
     {
-        _pitch = pitch;
+        _pitch = pitch * dopplerFactor;
+        _pitchWithoutDoppler = pitch;
 
         if (!Valid())
             return;
 
-        _realChannel.SetPitch(pitch);
+        _realChannel.SetPitch(_pitch);
     }
 
     AmReal32 ChannelInternalState::GetPitch() const
@@ -800,8 +802,9 @@ namespace SparkyStudios::Audio::Amplitude
 
         const SoundFormat& format = sound->GetFormat();
 
-        // The pitch of the real channel is not updated while virtual. The lower bound is the one of a voice.
-        const AmReal32 speed = AM_MAX(WithEntryPitch(layer.GetSettings(), _pitch) * _realChannel._playSpeed, 0.001f);
+        // The pitch of the real channel is not updated while virtual. The Doppler effect is left out: the one of the movement that
+        // took the sound out of range would last until it comes back. The lower bound is the one of a voice.
+        const AmReal32 speed = AM_MAX(WithEntryPitch(layer.GetSettings(), _pitchWithoutDoppler) * _realChannel._playSpeed, 0.001f);
         const AmReal64 rate = static_cast<AmReal64>(format.GetSampleRate()) * speed / static_cast<AmReal64>(outputRate);
 
         // 0 loops forever. A finite loop always has the pass the position falls in left.
