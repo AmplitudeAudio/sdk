@@ -91,5 +91,5 @@ First release of the Amplitude Audio SDK, a cross-platform and data-driven audio
 - Seeking is not supported on channels that play several sounds, or separate instances.
 - Virtual channels do not fire `Loop` events.
 - A scheduled resume can start early if the channel becomes virtual before its time.
-- On iOS, files are read entirely when opened, and audio may not restart after an interruption.
+- On iOS, audio may not restart after an interruption.
 - The CMake package does not list the dependencies of the static library.
