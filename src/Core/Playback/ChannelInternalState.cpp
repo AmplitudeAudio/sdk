@@ -180,7 +180,13 @@ namespace SparkyStudios::Audio::Amplitude
         _entity = entity;
 
         if (_entity.Valid())
+        {
             _entity.GetState()->GetPlayingSoundList().push_front(*this);
+
+            // The entity only tells the channels it already has when these change.
+            SetObstruction(_entity.GetObstruction());
+            SetOcclusion(_entity.GetOcclusion());
+        }
     }
 
     void ChannelInternalState::SetListener(const Listener& listener)
