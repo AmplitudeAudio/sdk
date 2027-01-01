@@ -162,7 +162,7 @@ add_requires("flatbuffers 26.12.11")
 add_requires("xsimd ^13.2.0")
 add_requires("miniaudio ^0.11.22")
 add_requires("eigen ^5.0.0")
-add_requires("lz4 ^1.9.4")
+add_requires("lz4 ^1.9.4", { system = false })
 
 -- Feature-specific dependencies
 if has_config("build_samples") then
@@ -361,6 +361,7 @@ if not has_config("as_package") then
     target("Static")
       _setup("static")
       add_defines("AM_BUILDSYSTEM_STATIC", { public = true })
+      set_policy("build.merge_archive", true)
     target_end()
   namespace_end()
 else
