@@ -505,8 +505,7 @@ namespace SparkyStudios::Audio::Amplitude
     {
         try
         {
-            const std::string libraryPath = AM_OS_STRING_TO_STRING(path.native());
-            return { ampoolnew(eMemoryPoolKind_Engine, dylib::library, libraryPath, dylib::decorations::none()), ClosePluginLibrary };
+            return { ampoolnew(eMemoryPoolKind_Engine, dylib::library, path, dylib::decorations::none()), ClosePluginLibrary };
         } catch (const std::exception& e)
         {
             amLogError("Failed to open the plugin library '" AM_OS_CHAR_FMT "': %s", path.native().c_str(), e.what());

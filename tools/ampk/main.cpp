@@ -249,9 +249,9 @@ static int process(const AmOsString& inFileName, const AmOsString& outFileName, 
         DiskFile diskFile(absolute(file));
 
         PackageFileItemDescription item;
-        std::string relativePath = relative(absolute(file), projectPath).string();
-        std::ranges::replace(relativePath, '\\', '/'); // Normalize Windows path
-        item.m_Name = relativePath;
+        // The engine looks for the items with UTF-8 names and "/" on every platform.
+        const std::u8string relativePath = relative(absolute(file), projectPath).generic_u8string();
+        item.m_Name.assign(relativePath.begin(), relativePath.end());
         item.m_Offset = lastOffset;
         item.m_Size = diskFile.Length();
 

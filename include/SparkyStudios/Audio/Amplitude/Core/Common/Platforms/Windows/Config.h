@@ -17,7 +17,7 @@
 #ifndef _AM_CORE_COMMON_PLATFORMS_WINDOWS_CONFIG_H
 #define _AM_CORE_COMMON_PLATFORMS_WINDOWS_CONFIG_H
 
-#include <sstream>
+#include <string>
 
 // Call policy
 #define AM_CALL_POLICY __cdecl
@@ -50,24 +50,6 @@
 // Macro used to convert a string literal to an AmOsString string at compile-time
 #define AM_OS_STRING(s) L##s
 
-static AM_INLINE std::wstring am_string_widen(const std::string& str)
-{
-    std::wostringstream s;
-    const auto& f = std::use_facet<std::ctype<wchar_t>>(s.getloc());
-    for (const char& i : str)
-        s << f.widen(i);
-    return s.str();
-}
-
-static AM_INLINE std::string am_wstring_narrow(const std::wstring& str)
-{
-    std::ostringstream s;
-    const auto& f = std::use_facet<std::ctype<wchar_t>>(s.getloc());
-    for (const wchar_t& i : str)
-        s << f.narrow(i, 0);
-    return s.str();
-}
-
 // Conversion between OS strings and default strings
 #define AM_OS_STRING_TO_STRING(s) am_wstring_narrow(s).c_str()
 #define AM_STRING_TO_OS_STRING(s) am_string_widen(s).c_str()
@@ -82,7 +64,47 @@ static AM_INLINE std::string am_wstring_narrow(const std::wstring& str)
 #ifndef NOMINMAX
 #define NOMINMAX // No need of min and max macros
 #endif // NOMINMAX
-#include <Windows.h> // only needed for OutputDebugStringA, should be solved somehow.
+#include <Windows.h> // OutputDebugStringA, MultiByteToWideChar and WideCharToMultiByte
+
+/**
+ * @brief Converts UTF-8 text to an OS string.
+ *
+ * Text that is not valid UTF-8, like a command line argument in the code page of the system, is widened byte by byte.
+ */
+static AM_INLINE std::wstring am_string_widen(const std::string& str)
+{
+    if (str.empty())
+        return {};
+
+    const int size = static_cast<int>(str.size());
+    if (const int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, str.data(), size, nullptr, 0); length > 0)
+    {
+        std::wstring wide(static_cast<size_t>(length), L'\0');
+        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, str.data(), size, wide.data(), length);
+        return wide;
+    }
+
+    std::wstring wide;
+    wide.reserve(str.size());
+    for (const char& c : str)
+        wide.push_back(static_cast<wchar_t>(static_cast<unsigned char>(c)));
+    return wide;
+}
+
+/**
+ * @brief Converts an OS string to UTF-8 text.
+ */
+static AM_INLINE std::string am_wstring_narrow(const std::wstring& str)
+{
+    if (str.empty())
+        return {};
+
+    const int size = static_cast<int>(str.size());
+    const int length = WideCharToMultiByte(CP_UTF8, 0, str.data(), size, nullptr, 0, nullptr, nullptr);
+    std::string text(static_cast<size_t>(length), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, str.data(), size, text.data(), length, nullptr, nullptr);
+    return text;
+}
 
 // AMPLITUDE_ASSERT Config
 #ifdef AM_NO_ASSERTS
