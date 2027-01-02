@@ -17,6 +17,7 @@
 
 #include <Core/DefinitionVerifier.h>
 #include <Core/Engine.h>
+#include <Utils/OsString.h>
 
 #include "attenuation_definition_generated.h"
 #include "collection_definition_generated.h"
@@ -464,80 +465,80 @@ namespace SparkyStudios::Audio::Amplitude
 
         for (flatbuffers::uoffset_t i = 0; i < definition->events()->size(); ++i)
         {
-            AmString filename = definition->events()->Get(i)->str();
-            if (!DeinitializeEvent(AM_STRING_TO_OS_STRING(filename), engineImpl->GetState()))
+            const auto* filename = definition->events()->Get(i);
+            if (!DeinitializeEvent(ToOsString(filename->string_view()), engineImpl->GetState()))
             {
-                amLogError("Error while deinitializing event %s in sound bank.", filename.c_str());
+                amLogError("Error while deinitializing event %s in sound bank.", filename->c_str());
                 AMPLITUDE_ASSERT(false);
             }
         }
 
         for (flatbuffers::uoffset_t i = 0; i < definition->switch_containers()->size(); ++i)
         {
-            AmString filename = definition->switch_containers()->Get(i)->str();
-            if (!DeinitializeSwitchContainer(AM_STRING_TO_OS_STRING(filename), engineImpl->GetState()))
+            const auto* filename = definition->switch_containers()->Get(i);
+            if (!DeinitializeSwitchContainer(ToOsString(filename->string_view()), engineImpl->GetState()))
             {
-                amLogError("Error while deinitializing switch container %s in sound bank.", filename.c_str());
+                amLogError("Error while deinitializing switch container %s in sound bank.", filename->c_str());
                 AMPLITUDE_ASSERT(false);
             }
         }
 
         for (flatbuffers::uoffset_t i = 0; i < definition->collections()->size(); ++i)
         {
-            AmString filename = definition->collections()->Get(i)->str();
-            if (!DeinitializeCollection(AM_STRING_TO_OS_STRING(filename), engineImpl->GetState()))
+            const auto* filename = definition->collections()->Get(i);
+            if (!DeinitializeCollection(ToOsString(filename->string_view()), engineImpl->GetState()))
             {
-                amLogError("Error while deinitializing collection %s in sound bank.", filename.c_str());
+                amLogError("Error while deinitializing collection %s in sound bank.", filename->c_str());
                 AMPLITUDE_ASSERT(false);
             }
         }
 
         for (flatbuffers::uoffset_t i = 0; i < definition->sounds()->size(); ++i)
         {
-            AmString filename = definition->sounds()->Get(i)->str();
-            if (!DeinitializeSound(AM_STRING_TO_OS_STRING(filename), engineImpl->GetState()))
+            const auto* filename = definition->sounds()->Get(i);
+            if (!DeinitializeSound(ToOsString(filename->string_view()), engineImpl->GetState()))
             {
-                amLogError("Error while deinitializing sound %s in sound bank.", filename.c_str());
+                amLogError("Error while deinitializing sound %s in sound bank.", filename->c_str());
                 AMPLITUDE_ASSERT(false);
             }
         }
 
         for (flatbuffers::uoffset_t i = 0; i < definition->attenuators()->size(); ++i)
         {
-            AmString filename = definition->attenuators()->Get(i)->str();
-            if (!DeinitializeAttenuation(AM_STRING_TO_OS_STRING(filename), engineImpl->GetState()))
+            const auto* filename = definition->attenuators()->Get(i);
+            if (!DeinitializeAttenuation(ToOsString(filename->string_view()), engineImpl->GetState()))
             {
-                amLogError("Error while deinitializing attenuation %s in sound bank.", filename.c_str());
+                amLogError("Error while deinitializing attenuation %s in sound bank.", filename->c_str());
                 AMPLITUDE_ASSERT(false);
             }
         }
 
         for (flatbuffers::uoffset_t i = 0; i < definition->switches()->size(); ++i)
         {
-            AmString filename = definition->switches()->Get(i)->str();
-            if (!DeinitializeSwitch(AM_STRING_TO_OS_STRING(filename), engineImpl->GetState()))
+            const auto* filename = definition->switches()->Get(i);
+            if (!DeinitializeSwitch(ToOsString(filename->string_view()), engineImpl->GetState()))
             {
-                amLogError("Error while deinitializing switch %s in sound bank.", filename.c_str());
+                amLogError("Error while deinitializing switch %s in sound bank.", filename->c_str());
                 AMPLITUDE_ASSERT(false);
             }
         }
 
         for (flatbuffers::uoffset_t i = 0; i < definition->effects()->size(); ++i)
         {
-            AmString filename = definition->effects()->Get(i)->str();
-            if (!DeinitializeEffect(AM_STRING_TO_OS_STRING(filename), engineImpl->GetState()))
+            const auto* filename = definition->effects()->Get(i);
+            if (!DeinitializeEffect(ToOsString(filename->string_view()), engineImpl->GetState()))
             {
-                amLogError("Error while deinitializing effect %s in sound bank.", filename.c_str());
+                amLogError("Error while deinitializing effect %s in sound bank.", filename->c_str());
                 AMPLITUDE_ASSERT(false);
             }
         }
 
         for (flatbuffers::uoffset_t i = 0; i < definition->rtpc()->size(); ++i)
         {
-            AmString filename = definition->rtpc()->Get(i)->str();
-            if (!DeinitializeRtpc(AM_STRING_TO_OS_STRING(filename), engineImpl->GetState()))
+            const auto* filename = definition->rtpc()->Get(i);
+            if (!DeinitializeRtpc(ToOsString(filename->string_view()), engineImpl->GetState()))
             {
-                amLogError("Error while deinitializing RTPC %s in sound bank.", filename.c_str());
+                amLogError("Error while deinitializing RTPC %s in sound bank.", filename->c_str());
                 AMPLITUDE_ASSERT(false);
             }
         }
@@ -601,7 +602,7 @@ namespace SparkyStudios::Audio::Amplitude
         {
             for (flatbuffers::uoffset_t i = 0; i < filenames->size(); ++i)
             {
-                const AmOsString filename = AM_STRING_TO_OS_STRING(filenames->Get(i)->str());
+                const AmOsString filename = ToOsString(filenames->Get(i)->string_view());
                 if (!load(filename))
                 {
                     amLogError("Could not load the asset '" AM_OS_CHAR_FMT "' of the sound bank '%s'.", filename.c_str(), _name.c_str());

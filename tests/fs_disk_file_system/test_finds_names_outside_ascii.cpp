@@ -20,6 +20,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <string_view>
 
 using namespace SparkyStudios::Audio::Amplitude;
 
@@ -54,6 +55,21 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(am_string_widen("js\xF6n") == L"js\u00F6n");
             AM_EXPECT(am_string_widen("").empty());
             AM_EXPECT(am_wstring_narrow(L"").empty());
+
+            // The result has the length of the text, whatever the characters need: one, two, three and four bytes.
+            const std::wstring wide = L"js\u00F6n \u65E5\u672C \U0001F50A.txt";
+            AM_EXPECT(am_string_widen(stored) == wide);
+            AM_EXPECT(am_wstring_narrow(wide) == stored);
+            AM_EXPECT(am_string_widen("sounds/step.wav") == L"sounds/step.wav");
+            AM_EXPECT(am_wstring_narrow(L"sounds/step.wav") == "sounds/step.wav");
+            AM_EXPECT(am_wstring_narrow(std::wstring(300, L'\u65E5')).size() == 900);
+
+            // A part of a text is enough, without a zero at its end.
+            AM_EXPECT(am_string_widen(std::string_view(stored).substr(0, 5)) == L"js\u00F6n");
+            AM_EXPECT(am_wstring_narrow(std::wstring_view(wide).substr(0, 4)) == "js\xC3\xB6n");
+
+            // Half of a surrogate pair is no character.
+            AM_EXPECT(am_wstring_narrow(L"a\xD83D") == "a\xEF\xBF\xBD");
 #endif
 
             std::filesystem::remove_all(directory);

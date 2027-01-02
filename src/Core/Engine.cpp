@@ -45,6 +45,7 @@
 
 #include <Core/DefaultPlugins.h>
 #include <Core/PluginRegistry.h>
+#include <Utils/OsString.h>
 
 #ifndef AM_DYNAMIC_PLUGINS_UNSUPPORTED
 #include <dylib.hpp>
@@ -474,8 +475,8 @@ namespace SparkyStudios::Audio::Amplitude
     // Looks for the plugin library in the executable directory, the current directory, then the plugin search paths.
     static std::filesystem::path FindPluginLibrary(const AmOsString& pluginLibraryName, const std::set<AmOsString>& searchPaths)
     {
-        const AmOsString fileName = AM_STRING_TO_OS_STRING(dylib::decorations::os_default().prefix) + pluginLibraryName +
-            AM_STRING_TO_OS_STRING(dylib::decorations::os_default().suffix);
+        const AmOsString fileName =
+            ToOsString(dylib::decorations::os_default().prefix) + pluginLibraryName + ToOsString(dylib::decorations::os_default().suffix);
 
         std::vector<AmOsString> directories = { GetExecutableRoot().native(), std::filesystem::current_path().native() };
         directories.insert(directories.end(), searchPaths.begin(), searchPaths.end());
@@ -1097,7 +1098,7 @@ namespace SparkyStudios::Audio::Amplitude
             return false;
         }
 
-        if (const AmOsString& pipelineFilePath = _fs->Join({ AM_OS_STRING("pipelines"), AM_STRING_TO_OS_STRING(pipelineName->c_str()) });
+        if (const AmOsString& pipelineFilePath = _fs->Join({ AM_OS_STRING("pipelines"), ToOsString(pipelineName->string_view()) });
             !_state->pipeline.LoadDefinitionFromPath(pipelineFilePath, _state))
         {
             amLogCritical("Could not load the pipeline asset.");
@@ -1127,7 +1128,7 @@ namespace SparkyStudios::Audio::Amplitude
 
             // Load the HRIR sphere
             _state->hrir_sphere = ampoolshared(eMemoryPoolKind_Engine, HRIRSphereImpl);
-            _state->hrir_sphere->SetResource(AM_STRING_TO_OS_STRING(config->hrtf()->amir_file()->c_str()));
+            _state->hrir_sphere->SetResource(ToOsString(config->hrtf()->amir_file()->string_view()));
             _state->hrir_sphere->SetSamplingMode(_state->hrir_sampling_mode);
             _state->hrir_sphere->Load(GetFileSystem());
 
@@ -1189,7 +1190,7 @@ namespace SparkyStudios::Audio::Amplitude
         InitializeRoomFreeList(&_state->room_state_free_list, &_state->room_state_memory, config->game()->rooms());
 
         // Load the audio buses.
-        if (const AmOsString& busesFilePath = AM_STRING_TO_OS_STRING(config->buses_file()->c_str());
+        if (const AmOsString busesFilePath = ToOsString(config->buses_file()->string_view());
             !LoadFile(_fs->OpenFile(busesFilePath), &_state->buses_source) || !VerifyDefinition<BusDefinitionList>(_state->buses_source))
         {
             amLogCritical("Could not load audio bus file.");
@@ -1453,7 +1454,7 @@ namespace SparkyStudios::Audio::Amplitude
             return false;
 
         const auto* soundBankDefinition = Amplitude::GetSoundBankDefinition(ptr);
-        const AmOsString filename = AM_STRING_TO_OS_STRING(soundBankDefinition->name()->str());
+        const AmOsString filename = ToOsString(soundBankDefinition->name()->string_view());
 
         if (const auto findIt = _state->sound_bank_id_map.find(filename); findIt == _state->sound_bank_id_map.end() ||
             (findIt != _state->sound_bank_id_map.end() && !_state->sound_bank_map.contains(findIt->second)))

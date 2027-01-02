@@ -15,6 +15,8 @@
 #include <SparkyStudios/Audio/Amplitude/Core/Memory.h>
 #include <SparkyStudios/Audio/Amplitude/IO/PackageItemFile.h>
 
+#include <Utils/OsString.h>
+
 #include <limits>
 
 #include <lz4.h>
@@ -48,7 +50,7 @@ namespace SparkyStudios::Audio::Amplitude
 
     AmOsString PackageItemFile::GetPath() const
     {
-        return AM_STRING_TO_OS_STRING(_description->m_Name);
+        return ToOsString(_description->m_Name);
     }
 
     bool PackageItemFile::Eof() const

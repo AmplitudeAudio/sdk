@@ -21,6 +21,7 @@
 #include <Core/TagRegistry.h>
 #include <Mixer/SoundData.h>
 #include <Sound/Sound.h>
+#include <Utils/OsString.h>
 
 #include "sound_definition_generated.h"
 
@@ -284,7 +285,7 @@ namespace SparkyStudios::Audio::Amplitude
         _stream = definition->stream();
         _loop = loopConfig != nullptr && loopConfig->enabled();
         _loopCount = loopConfig ? loopConfig->loop_count() : 0;
-        m_filename = fs->Join({ AM_OS_STRING("data"), AM_STRING_TO_OS_STRING(definition->path()->str()) });
+        m_filename = fs->Join({ AM_OS_STRING("data"), ToOsString(definition->path()->string_view()) });
 
         RtpcValue::Init(m_gain, definition->gain(), 1);
         RtpcValue::Init(_nearFieldGain, definition->near_field_gain(), 1);
