@@ -20,6 +20,7 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <type_traits>
 
 #include <SparkyStudios/Audio/Amplitude/Core/Common.h>
 #include <SparkyStudios/Audio/Amplitude/Core/MPSCQueue.h>
@@ -30,6 +31,13 @@
  * @ingroup io
  */
 #define amLogger SparkyStudios::Audio::Amplitude::Logger::GetLogger()
+
+// Writes the text of a log message, like std::snprintf().
+#if AM_PLATFORM_WIN
+#define AM_LOG_FORMAT SparkyStudios::Audio::Amplitude::FormatLogMessage
+#else
+#define AM_LOG_FORMAT std::snprintf
+#endif
 
 /**
  * @brief Logs a message with the given level.
@@ -45,7 +53,7 @@
     {                                                                                                                                      \
         constexpr size_t bufferLen = 4096;                                                                                                 \
         char buffer[bufferLen];                                                                                                            \
-        const int formatted = std::snprintf(buffer, bufferLen, _message_, ##__VA_ARGS__);                                                  \
+        const int formatted = AM_LOG_FORMAT(buffer, bufferLen, _message_, ##__VA_ARGS__);                                                  \
         const size_t length =                                                                                                              \
             formatted < 0 ? 0 : (static_cast<size_t>(formatted) < bufferLen ? static_cast<size_t>(formatted) : bufferLen - 1);             \
         SparkyStudios::Audio::Amplitude::Logger::Emit(                                                                                     \
@@ -115,6 +123,69 @@
 
 namespace SparkyStudios::Audio::Amplitude
 {
+#if AM_PLATFORM_WIN
+    /**
+     * @brief An argument of a log message.
+     */
+    template<typename T>
+    struct LogArgument
+    {
+        static constexpr bool kIsOsString = false;
+
+        T value;
+    };
+
+    /**
+     * @brief An OS string in a log message, as UTF-8 text.
+     *
+     * The text is kept on the stack, because the audio thread must not allocate. It is cut when it is longer than a message can be.
+     */
+    struct AM_API_PUBLIC LogOsString
+    {
+        static constexpr bool kIsOsString = true;
+
+        explicit LogOsString(const AmOsChar* text);
+
+        char value[4096];
+    };
+
+    template<>
+    struct LogArgument<const AmOsChar*> : LogOsString
+    {
+        using LogOsString::LogOsString;
+    };
+
+    template<>
+    struct LogArgument<AmOsChar*> : LogOsString
+    {
+        using LogOsString::LogOsString;
+    };
+
+    /**
+     * @brief Copies the format of a log message, with "%s" in the place of each "%ls".
+     *
+     * @return Whether the format fits in @p narrow.
+     */
+    AM_API_PUBLIC bool NarrowLogFormat(const char* format, char* narrow, AmSize size);
+
+    /**
+     * @brief Writes the text of a log message, like @c std::snprintf().
+     *
+     * OS strings are written in UTF-8. @c std::snprintf() gives no text at all when one has a character that the C locale does not know.
+     */
+    template<typename... Args>
+    int FormatLogMessage(char* buffer, AmSize size, const char* format, Args... args)
+    {
+        if constexpr ((LogArgument<Args>::kIsOsString || ...))
+        {
+            if (char narrow[1024]; NarrowLogFormat(format, narrow, sizeof(narrow)))
+                return std::snprintf(buffer, size, narrow, LogArgument<Args>{ args }.value...);
+        }
+
+        return std::snprintf(buffer, size, format, args...);
+    }
+#endif // AM_PLATFORM_WIN
+
     /**
      * @brief The level of a log message.
      *

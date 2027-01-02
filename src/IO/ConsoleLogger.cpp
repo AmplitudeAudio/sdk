@@ -51,7 +51,7 @@ namespace SparkyStudios::Audio::Amplitude
 
         std::cout << message;
 
-        if (message.back() != '\n')
+        if (message.empty() || message.back() != '\n')
             std::cout << std::endl;
     }
 } // namespace SparkyStudios::Audio::Amplitude
