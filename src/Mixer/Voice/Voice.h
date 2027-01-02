@@ -20,6 +20,7 @@
 #include <array>
 #include <atomic>
 #include <memory>
+#include <optional>
 
 #include <SparkyStudios/Audio/Amplitude/Core/AudioBuffer.h>
 #include <SparkyStudios/Audio/Amplitude/DSP/ChannelLayout.h>
@@ -28,10 +29,71 @@
 #include <Mixer/Voice/ResampleStream.h>
 #include <Mixer/Voice/SourceReader.h>
 #include <Mixer/Voice/TransportEnvelope.h>
+#include <Mixer/Voice/VirtualCursor.h>
 #include <Mixer/Voice/VoiceTypes.h>
 
 namespace SparkyStudios::Audio::Amplitude
 {
+    /**
+     * @brief Where a voice, or a separate-mode instance, is in its stream, written by the audio thread and read by the game
+     * thread.
+     *
+     * Both values are in a single atomic, so they always come from the same block.
+     */
+    class StreamPlace
+    {
+    public:
+        struct Value
+        {
+            AmUInt64 position = 0; ///< The source frame it is at.
+            AmUInt32 passesDone = 0; ///< The passes it played since the stream started, without the current one.
+        };
+
+        /// Any count of passes from this one on is stored as this one.
+        static constexpr AmUInt64 kMaxPasses = (1ULL << 24) - 2;
+
+        /// Where a cursor is at an audio-clock frame, for a sound of @p loopCount passes in total (0 loops forever). One that is
+        /// over is in its last pass.
+        [[nodiscard]] static Value At(const VirtualCursor& cursor, AmUInt64 clock, AmUInt32 loopCount)
+        {
+            return { cursor.PositionAt(clock), GetPassesDone(loopCount, cursor.LoopsRemainingAt(clock)) };
+        }
+
+        /// The passes done when @p left ones are left, counting the current one, of @p loopCount (0 loops forever).
+        [[nodiscard]] static AmUInt32 GetPassesDone(AmUInt32 loopCount, AmUInt64 left)
+        {
+            return loopCount == 0 ? 0 : loopCount - static_cast<AmUInt32>(AM_CLAMP(left, 1ULL, static_cast<AmUInt64>(loopCount)));
+        }
+
+        void Store(const Value& value)
+        {
+            Store(value.position, value.passesDone);
+        }
+
+        void Store(AmUInt64 position, AmUInt64 passesDone)
+        {
+            _packed.store((AM_MIN(passesDone, kMaxPasses) << kPositionBits) | AM_MIN(position, kPositionMask), std::memory_order_release);
+        }
+
+        /// Empty as long as the stream has not been rendered.
+        [[nodiscard]] std::optional<Value> Load() const
+        {
+            const AmUInt64 packed = _packed.load(std::memory_order_acquire);
+            if (packed == kNotRendered)
+                return std::nullopt;
+
+            return Value{ packed & kPositionMask, static_cast<AmUInt32>(packed >> kPositionBits) };
+        }
+
+    private:
+        static constexpr AmUInt32 kPositionBits = 40; // More than 60 days at 192 kHz.
+        static constexpr AmUInt64 kPositionMask = (1ULL << kPositionBits) - 1;
+        static constexpr AmUInt64 kNotRendered = ~0ULL; // kMaxPasses keeps it out of reach.
+
+        static_assert(std::atomic<AmUInt64>::is_always_lock_free);
+        std::atomic<AmUInt64> _packed{ kNotRendered };
+    };
+
     /**
      * @brief One source position read and resampled: a reader and its stream.
      */
@@ -39,6 +101,9 @@ namespace SparkyStudios::Audio::Amplitude
     {
         SourceReader reader;
         ResampleStream stream;
+
+        /// Only written for the stream of a separate-mode instance.
+        StreamPlace place;
     };
 
     /**
@@ -60,6 +125,7 @@ namespace SparkyStudios::Audio::Amplitude
         AmUInt64 maxBlockFrames = 1024;   ///< Largest block BeginBlock() may be given.
         AmString resamplerName = "default";
         std::shared_ptr<FaderInstance> curve; ///< Transport fade curve; null is linear.
+        std::shared_ptr<FaderInstance> fadeInCurve; ///< Curve of fadeIn; null uses curve.
         AmReal64 speed = 1.0;             ///< Initial pitch times playback speed.
         AmUInt32 layer = 0;               ///< Stamped on events.
         AmUInt32 id = 0;                  ///< Stamped on events.
@@ -90,6 +156,11 @@ namespace SparkyStudios::Audio::Amplitude
          * own current stream (an instance slot owns its stream). Null binds the voice's current stream.
          */
         bool InitializeSlot(VoiceStreamSlot& slot, AmUInt64 position, StreamSource* stream = nullptr) const;
+
+        /**
+         * @brief Same, for a slot that does not play the loop count of the voice: a separate-mode instance has its own.
+         */
+        bool InitializeSlot(VoiceStreamSlot& slot, AmUInt64 position, AmUInt32 loopCount, StreamSource* stream = nullptr) const;
 
         /**
          * @brief Queues a command, ordered by frame. Commands are never dropped: when full, the latest-stamped pending
@@ -194,7 +265,15 @@ namespace SparkyStudios::Audio::Amplitude
 
         [[nodiscard]] AmUInt64 GetPublishedPosition() const
         {
-            return _publishedPosition.load(std::memory_order_acquire);
+            return GetPublishedPlace().position;
+        }
+
+        /**
+         * @brief Gets the source position, and the passes played to get there.
+         */
+        [[nodiscard]] StreamPlace::Value GetPublishedPlace() const
+        {
+            return _publishedPlace.Load().value_or(StreamPlace::Value{});
         }
 
         [[nodiscard]] AmUInt32 GetLateCommandCount() const
@@ -274,9 +353,10 @@ namespace SparkyStudios::Audio::Amplitude
         void ApplyCommandsAt(AmUInt64 frame);
         void Apply(const VoiceCommand& command, AmUInt64 frame);
         void StartPlaying(AmUInt64 frame);
-        [[nodiscard]] AmUInt64 GetStartPositionAt(AmUInt64 frame) const;
-        [[nodiscard]] AmUInt64 GetReportedPosition(const VoiceStreamSlot& slot, AmUInt64 frame) const;
-        void BeginFade(AmReal32 target, AmTime duration, AmUInt64 frame, eVoiceFadeTarget fadeTarget);
+        [[nodiscard]] AmUInt32 GetTotalPasses() const;
+        [[nodiscard]] StreamPlace::Value GetStartPlaceAt(AmUInt64 frame) const;
+        [[nodiscard]] StreamPlace::Value GetReportedPlace(const VoiceStreamSlot& slot, AmUInt64 frame) const;
+        void BeginFade(AmReal32 target, AmTime duration, AmUInt64 frame, eVoiceFadeTarget fadeTarget, FaderInstance* curve = nullptr);
         void FinishFade(AmUInt64 frame);
         void Finish(AmUInt64 frame);
         void Post(
@@ -341,7 +421,7 @@ namespace SparkyStudios::Audio::Amplitude
         AmUInt32 _evictedCommands = 0;
 
         std::atomic<eVoiceState> _publishedState{ eVoiceState::Idle };
-        std::atomic<AmUInt64> _publishedPosition{ 0 };
+        StreamPlace _publishedPlace;
         std::atomic<AmUInt32> _publishedLate{ 0 };
         std::atomic<AmUInt32> _publishedEvicted{ 0 };
     };

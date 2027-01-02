@@ -388,6 +388,7 @@ namespace SparkyStudios::Audio::Amplitude
         const AudioBuffer* _processingBuffer;
         const AudioBuffer* _lastOutputBuffer;
         bool _processOnEmptyInputBuffer;
+        bool _processed = false;
         ProviderNodeInstance* _cachedProvider;
         ChannelMatrix _foldDown{};
         AudioBuffer _foldBuffer;

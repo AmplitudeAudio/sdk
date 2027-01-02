@@ -34,7 +34,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
             // Change gain and wait for it to take effect
             bus.SetGain(0.5f);
-            Thread::Sleep(kAmSecond);
+            AdvanceFrames(60);
             AM_EXPECT_EQ(bus.GetFinalGain(), 0.5f);
 
             // Reset gain to default

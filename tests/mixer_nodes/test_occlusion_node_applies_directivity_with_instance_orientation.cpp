@@ -47,7 +47,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             ListenerInternalState listenerState;
             listenerState.SetLocation({ 0.0f, 0.0f, 0.0f });
             listenerState.SetOrientation(Orientation({ 0.0f, 0.0f, -1.0f }, { 0.0f, 1.0f, 0.0f }));
-            listenerState.Update();
+            listenerState.Update(0.0);
             Listener listener = InitTestListener(&listenerState);
 
             // The source is diagonal to the listener in its horizontal plane, so a yaw of pi changes the directivity
@@ -61,7 +61,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             entityState.SetLocation(sourceLocation);
             entityState.SetOrientation(entityOrientation);
             entityState.SetDirectivity(0.5f, 1.0f);
-            entityState.Update();
+            entityState.Update(0.0);
             Entity entity = InitTestEntity(&entityState);
 
             // A high tone: the filter the directivity selects is a one-pole low-pass, nearly transparent at 440 Hz.

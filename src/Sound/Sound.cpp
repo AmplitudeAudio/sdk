@@ -21,6 +21,7 @@
 #include <Core/TagRegistry.h>
 #include <Mixer/SoundData.h>
 #include <Sound/Sound.h>
+#include <Utils/OsString.h>
 
 #include "sound_definition_generated.h"
 
@@ -40,30 +41,18 @@ namespace SparkyStudios::Audio::Amplitude
         : SoundObjectImpl()
         , _loaded(false)
         , _codec(nullptr)
-        , _decoder(nullptr)
         , _stream(false)
         , _loop(false)
         , _loopCount(0)
         , _soundData(nullptr)
         , _format()
-        , _soundDataRefCounter()
         , _settings()
     {}
 
     SoundImpl::~SoundImpl()
     {
-        if (_decoder != nullptr)
-        {
-            _decoder->Close();
-
-            _decoder = nullptr;
-            _codec = nullptr;
-        }
-
         if (_soundData != nullptr)
         {
-            AMPLITUDE_ASSERT(_soundDataRefCounter.GetCount() == 0);
-
             SoundChunk::DestroyChunk(_soundData);
             _soundData = nullptr;
         }
@@ -82,77 +71,28 @@ namespace SparkyStudios::Audio::Amplitude
 
     SoundInstance* SoundImpl::CreateInstance()
     {
-        AMPLITUDE_ASSERT(m_id != kAmInvalidObjectId);
-        return ampoolnew(eMemoryPoolKind_Amplimix, SoundInstance, this, _settings, m_effect);
-    }
-
-    SoundInstance* SoundImpl::CreateInstance(const TagSet& tags)
-    {
-        AMPLITUDE_ASSERT(m_id != kAmInvalidObjectId);
-
-        SoundInstanceSettings settings = _settings;
-        settings.m_tags = tags;
-
-        return ampoolnew(eMemoryPoolKind_Amplimix, SoundInstance, this, settings, m_effect);
+        return CreateInstance(nullptr);
     }
 
     SoundInstance* SoundImpl::CreateInstance(const CollectionImpl* collection)
     {
-        if (collection == nullptr)
-            return CreateInstance();
-
         AMPLITUDE_ASSERT(m_id != kAmInvalidObjectId);
 
-        auto* sound = ampoolnew(eMemoryPoolKind_Amplimix, SoundInstance, this, collection->_soundSettings.at(m_id), collection->m_effect);
+        auto* sound =
+            ampoolnew(eMemoryPoolKind_Amplimix, SoundInstance, this, GetInstanceSettings(collection), GetInstanceEffect(collection));
         sound->_collection = collection;
 
         return sound;
     }
 
-    SoundChunk* SoundImpl::AcquireSoundData()
+    SoundInstanceSettings SoundImpl::GetInstanceSettings(const CollectionImpl* collection) const
     {
-        if (_stream)
-            return nullptr;
-
-        if (_soundDataRefCounter.GetCount() == 0)
-        {
-            if (_decoder == nullptr)
-            {
-                amLogError(
-                    "Could not load a sound instance. No decoder was initialized. Make sure the codec able to decode the audio file "
-                    "at '" AM_OS_CHAR_FMT "' is registered to the engine.",
-                    m_filename.c_str());
-                return nullptr;
-            }
-
-            _soundData = SoundChunk::CreateChunk(_format.GetFramesCount(), _format.GetNumChannels());
-
-            if (_decoder->Load(_soundData->buffer) != _format.GetFramesCount())
-            {
-                SoundChunk::DestroyChunk(_soundData);
-                _soundData = nullptr;
-
-                amLogError("Could not load a sound instance. Unable to read data from the parent sound.");
-                return nullptr;
-            }
-        }
-
-        _soundDataRefCounter.Increment();
-        return _soundData;
+        return collection != nullptr ? collection->_soundSettings.at(m_id) : _settings;
     }
 
-    void SoundImpl::ReleaseSoundData()
+    const EffectImpl* SoundImpl::GetInstanceEffect(const CollectionImpl* collection) const
     {
-        if (_stream)
-            return;
-
-        _soundDataRefCounter.Decrement();
-
-        if (_soundDataRefCounter.GetCount() == 0)
-        {
-            SoundChunk::DestroyChunk(_soundData);
-            _soundData = nullptr;
-        }
+        return collection != nullptr ? collection->m_effect : m_effect;
     }
 
     AmObjectID SoundImpl::GetId() const
@@ -211,15 +151,33 @@ namespace SparkyStudios::Audio::Amplitude
             return;
         }
 
-        _decoder = _codec->CreateDecoder();
-        if (!_decoder->Open(file))
+        const auto decoder = _codec->CreateDecoder();
+        if (!decoder->Open(file))
         {
             amLogError("Cannot load the sound: unable to initialize a decoder for '" AM_OS_CHAR_FMT "'.", filename.c_str());
             return;
         }
 
-        _format = _decoder->GetFormat();
-        _loaded = true;
+        _format = decoder->GetFormat();
+
+        // Decoding it when it starts would delay the frame of the game. A stream opens its own decoders.
+        if (!_stream)
+        {
+            _soundData = SoundChunk::CreateChunk(_format.GetFramesCount(), _format.GetNumChannels());
+
+            if (decoder->Load(_soundData->buffer) != _format.GetFramesCount())
+            {
+                SoundChunk::DestroyChunk(_soundData);
+                _soundData = nullptr;
+                decoder->Close();
+
+                amLogError("Cannot load the sound: unable to decode '" AM_OS_CHAR_FMT "'.", filename.c_str());
+                return;
+            }
+        }
+
+        decoder->Close();
+        _loaded.store(true, std::memory_order_release);
     }
 
     const RtpcValue& SoundImpl::GetGain() const
@@ -327,7 +285,7 @@ namespace SparkyStudios::Audio::Amplitude
         _stream = definition->stream();
         _loop = loopConfig != nullptr && loopConfig->enabled();
         _loopCount = loopConfig ? loopConfig->loop_count() : 0;
-        m_filename = fs->Join({ AM_OS_STRING("data"), AM_STRING_TO_OS_STRING(definition->path()->str()) });
+        m_filename = fs->Join({ AM_OS_STRING("data"), ToOsString(definition->path()->string_view()) });
 
         RtpcValue::Init(m_gain, definition->gain(), 1);
         RtpcValue::Init(_nearFieldGain, definition->near_field_gain(), 1);
@@ -389,11 +347,11 @@ namespace SparkyStudios::Audio::Amplitude
         , _channel(nullptr)
         , _parent(parent)
         , _collection(nullptr)
+        , _holdsAttenuation(false)
         , _effect(effect)
         , _effectInstance(nullptr)
         , _decoder(nullptr)
         , _settings(std::move(settings))
-        , _currentLoopCount(0)
         , _id(gLastSoundInstanceID.fetch_add(1, std::memory_order_relaxed) + 1)
     {
         if (_effect != nullptr)
@@ -406,9 +364,9 @@ namespace SparkyStudios::Audio::Amplitude
         {
             const auto filename = _parent->GetPath();
 
-            if (_parent->_codec == nullptr)
+            if (!_parent->IsLoaded())
             {
-                amLogError("Cannot load the sound: unable to find codec for '" AM_OS_CHAR_FMT "'.", filename.c_str());
+                amLogError("Cannot stream '" AM_OS_CHAR_FMT "': the sound file is not loaded.", filename.c_str());
                 return;
             }
 
@@ -433,7 +391,11 @@ namespace SparkyStudios::Audio::Amplitude
             {
                 const auto& attenuations = state->attenuation_map;
                 if (const auto it = attenuations.find(_settings.m_attenuationID); it != attenuations.end())
+                {
                     _settings.m_attenuation = it->second.get();
+                    it->second->GetRefCounter()->Increment();
+                    _holdsAttenuation = true;
+                }
             }
         }
     }
@@ -446,6 +408,12 @@ namespace SparkyStudios::Audio::Amplitude
     void SoundInstance::Load()
     {
         AMPLITUDE_ASSERT(Valid());
+
+        if (!_parent->IsLoaded())
+        {
+            amLogError("Could not load a sound instance. The file of sound '%s' is not loaded.", _parent->GetName().c_str());
+            return;
+        }
 
         const AmUInt16 channels = _parent->_format.GetNumChannels();
         const AmUInt64 frames = _parent->_format.GetFramesCount();
@@ -460,7 +428,7 @@ namespace SparkyStudios::Audio::Amplitude
         }
         else
         {
-            chunk = _parent->AcquireSoundData();
+            chunk = _parent->_soundData;
             data = SoundData::CreateSound(_parent->_format, chunk, frames, this);
         }
 
@@ -468,13 +436,8 @@ namespace SparkyStudios::Audio::Amplitude
         {
             amLogError("Could not load a sound instance. Unable to read data from the parent sound.");
 
-            if (chunk != nullptr)
-            {
-                if (_parent->_stream)
-                    SoundChunk::DestroyChunk(chunk);
-                else
-                    _parent->ReleaseSoundData();
-            }
+            if (_parent->_stream)
+                SoundChunk::DestroyChunk(chunk);
 
             return;
         }
@@ -537,13 +500,14 @@ namespace SparkyStudios::Audio::Amplitude
     {
         AMPLITUDE_ASSERT(Valid());
 
-        if (_userData != nullptr)
+        if (auto* data = static_cast<SoundData*>(std::exchange(_userData, nullptr)); data != nullptr)
         {
-            SoundData::Destroy(static_cast<SoundData*>(_userData), _parent->_stream);
-            _parent->ReleaseSoundData();
+            // The data owns this instance: without this, deleting it would delete the instance a second time.
+            AM_UNUSED(data->sound.release());
+
+            SoundData::Destroy(data, _parent->_stream);
         }
 
-        _userData = nullptr;
         _effectInstance = nullptr;
 
         if (_parent->_stream && _decoder != nullptr)
@@ -552,7 +516,12 @@ namespace SparkyStudios::Audio::Amplitude
         _decoder = nullptr;
 
         if (auto state = amEngine->GetState())
+        {
+            if (std::exchange(_holdsAttenuation, false))
+                DereferenceAttenuation(state, _settings.m_attenuationID);
+
             DereferenceSound(state, _parent->GetId());
+        }
         else
             _parent->GetRefCounter()->Decrement();
 
@@ -584,14 +553,19 @@ namespace SparkyStudios::Audio::Amplitude
         return _parent;
     }
 
+    SoundImpl* SoundInstance::GetSoundImpl() const
+    {
+        return _parent;
+    }
+
+    const EffectImpl* SoundInstance::GetEffectImpl() const
+    {
+        return _effect;
+    }
+
     const CollectionImpl* SoundInstance::GetCollection() const
     {
         return _collection;
-    }
-
-    AmUInt32 SoundInstance::GetCurrentLoopCount() const
-    {
-        return _currentLoopCount;
     }
 
     void SoundInstance::SetLoopCount(AmUInt32 loopCount)

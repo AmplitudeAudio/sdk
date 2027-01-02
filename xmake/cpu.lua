@@ -419,6 +419,21 @@ int main()
   }
 }
 
+-- From the oldest to the newest: MSVC only applies the last /arch flag it receives. The order must also be the same in
+-- every run, or xmake sees different flags and compiles everything again.
+local cpu_archs_order = {
+  "X86_SSE2",
+  "X86_SSE3",
+  "X86_SSSE3",
+  "X86_SSE4_1",
+  "X86_POPCNT",
+  "X86_AVX",
+  "X86_AVX2",
+  "X86_FMA3",
+  "ARM_NEON",
+  "ARM64_NEON"
+}
+
 function am_get_arch_info(arch)
   local info = cpu_archs[arch]
   if info then
@@ -438,7 +453,7 @@ end
 
 function am_get_supported_archs()
   local supported = { }
-  for arch, _ in pairs(cpu_archs) do
+  for _, arch in ipairs(cpu_archs_order) do
     if is_arch_supported(arch) then
       table.insert(supported, arch)
     end

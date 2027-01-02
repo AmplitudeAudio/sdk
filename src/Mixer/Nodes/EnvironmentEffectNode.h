@@ -17,20 +17,24 @@
 #ifndef _AM_IMPLEMENTATION_MIXER_NODES_ENVIRONMENT_EFFECT_NODE_H
 #define _AM_IMPLEMENTATION_MIXER_NODES_ENVIRONMENT_EFFECT_NODE_H
 
-#include <utility>
+#include <unordered_map>
 #include <vector>
 
 #include <SparkyStudios/Audio/Amplitude/Core/Memory.h>
 #include <SparkyStudios/Audio/Amplitude/Mixer/Node.h>
 #include <SparkyStudios/Audio/Amplitude/Sound/Effect.h>
 
+#include <Mixer/LayerScene.h>
+#include <Utils/TripleBuffer.h>
+
 namespace SparkyStudios::Audio::Amplitude
 {
-    class EnvironmentEffectNodeInstance final : public ProcessorNodeInstance
+    class EnvironmentEffectNodeInstance final
+        : public ProcessorNodeInstance
+        , public SceneNodeInstance
     {
     public:
         EnvironmentEffectNodeInstance();
-        ~EnvironmentEffectNodeInstance() override;
 
         void Configure(AmUInt64 frameCount, AmUInt16 channelCount) override;
 
@@ -38,10 +42,30 @@ namespace SparkyStudios::Audio::Amplitude
 
         const AudioBuffer* Process(const AudioBuffer* input) override;
 
+        void PrepareScene(const LayerScene& scene) override;
+
     private:
+        /// The effect of an environment the entity is in, and how much of the sound goes through it.
+        struct Send
+        {
+            AmReal32 amount = 0.0f;
+            std::shared_ptr<EffectInstance> instance;
+        };
+
+        /// The effect instance created for an environment, and the version of the effect it was created from.
+        struct EnvironmentEffect
+        {
+            AmUInt64 effectVersion = 0;
+            std::shared_ptr<EffectInstance> instance;
+        };
+
         AudioBuffer _scratch;
-        std::unordered_map<AmEnvironmentID, std::unordered_map<AmObjectID, std::shared_ptr<EffectInstance>>> _environmentFilters;
-        std::vector<std::pair<AmEnvironmentID, AmReal32>> _items;
+
+        // Game thread only.
+        std::unordered_map<AmEnvironmentID, EnvironmentEffect> _effects;
+
+        // From the game thread to the audio thread, the loudest first.
+        mutable TripleBuffer<std::vector<Send>> _sends;
     };
 
     class EnvironmentEffectNode final : public Node

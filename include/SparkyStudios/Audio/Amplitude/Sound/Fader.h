@@ -69,7 +69,7 @@ namespace SparkyStudios::Audio::Amplitude
          * This uses the exact same algorithm as in CSS. The first and last control points of the
          * cubic Bézier curve are fixed to (0,0) and (1,1) respectively.
          */
-        struct Transition
+        struct AM_API_PUBLIC Transition
         {
         public:
             /**

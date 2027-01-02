@@ -15,6 +15,7 @@
 #include <SparkyStudios/Audio/Amplitude/Core/Memory.h>
 #include <SparkyStudios/Audio/Amplitude/DSP/Reverbs/FreeverbReverb.h>
 
+#include <Utils/Audio/Reverb/RoomDecay.h>
 #include <Utils/Freeverb/ReverbModel.h>
 
 #include <algorithm>
@@ -54,9 +55,12 @@ namespace SparkyStudios::Audio::Amplitude
 
     void FreeverbReverbInstance::SetRoomParameters(AmReal32 roomSize, AmReal32 absorption)
     {
+        // The mean length of the comb filters, which all have the same feedback.
+        constexpr AmReal32 kMeanCombDelay = 1390.0f / 44100.0f;
+
         if (_model != nullptr)
         {
-            _model->SetRoomSize(AM_CLAMP(roomSize, 0.0f, 1.0f));
+            _model->SetFeedback(Internal::GetDecayGain(kMeanCombDelay, Internal::GetReverbTime(roomSize, absorption)));
             _model->SetDamp(absorption);
         }
     }

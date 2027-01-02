@@ -65,10 +65,11 @@ namespace SparkyStudios::Audio::Amplitude
         virtual void Reset() = 0;
 
         /**
-         * @brief Sets room simulation parameters.
+         * @brief Sets the room to simulate.
          *
-         * @param[in] roomSize Normalized room size parameter.
-         * @param[in] absorption Normalized absorption parameter.
+         * @param[in] roomSize The mean distance the sound travels between two walls, in meters: 4 times the volume of the
+         * room, divided by the total area of its walls.
+         * @param[in] absorption The part of the energy the walls absorb at each reflection, from 0 to 1.
          */
         virtual void SetRoomParameters(AmReal32 roomSize, AmReal32 absorption) = 0;
 

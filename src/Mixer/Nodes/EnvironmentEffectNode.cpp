@@ -14,50 +14,23 @@
 
 #include <ranges>
 
-#include <SparkyStudios/Audio/Amplitude/Core/Engine.h>
-#include <SparkyStudios/Audio/Amplitude/Core/Entity.h>
+#include <algorithm>
+
 #include <SparkyStudios/Audio/Amplitude/Core/Environment.h>
+#include <SparkyStudios/Audio/Amplitude/DSP/Filter.h>
 #include <SparkyStudios/Audio/Amplitude/Mixer/Amplimix.h>
 
+#include <Core/Engine.h>
+#include <Core/EnvironmentInternalState.h>
+#include <DSP/Gain.h>
 #include <Mixer/Nodes/EnvironmentEffectNode.h>
-#include <Mixer/SoundData.h>
-#include <Sound/Effect.h>
 
 namespace SparkyStudios::Audio::Amplitude
 {
     EnvironmentEffectNodeInstance::EnvironmentEffectNodeInstance()
         : _scratch()
-        , _environmentFilters()
-        , _items()
-    {
-        // Entities rarely touch more than a handful of environments; 64 is a generous hint.
-        _items.reserve(64);
-    }
-
-    EnvironmentEffectNodeInstance::~EnvironmentEffectNodeInstance()
-    {
-        const auto* layer = GetLayer();
-        const auto layerId = layer->GetId();
-
-        const Entity& entity = layer->GetEntity();
-        if (!entity.Valid())
-            return;
-
-        for (const auto environments = entity.GetEnvironments(); const auto& environment : environments | std::views::keys)
-        {
-            if (!_environmentFilters.contains(environment))
-                continue;
-
-            if (!_environmentFilters[environment].contains(layerId))
-                continue;
-
-            const Environment& handle = Engine::GetInstance()->GetEnvironment(environment);
-            if (!handle.Valid())
-                continue;
-
-            _environmentFilters[environment].erase(layerId);
-        }
-    }
+        , _effects()
+    {}
 
     void EnvironmentEffectNodeInstance::Configure(AmUInt64 frameCount, AmUInt16 channelCount)
     {
@@ -66,68 +39,77 @@ namespace SparkyStudios::Audio::Amplitude
         _scratch = AudioBuffer(frameCount, channelCount);
     }
 
+    void EnvironmentEffectNodeInstance::PrepareScene(const LayerScene& scene)
+    {
+        std::vector<Send>& sends = _sends.Write();
+        sends.clear();
+
+        const auto& environments = scene.entity.GetEnvironments();
+        const bool hasEntity = scene.entity.IsAlive();
+
+        // An environment the entity knows keeps its effect, heard or not, so that its tail is there on the way back.
+        std::erase_if(
+            _effects,
+            [&](const auto& item)
+            {
+                return !hasEntity || !environments.contains(item.first);
+            });
+
+        if (hasEntity)
+        {
+            for (const auto& [id, amount] : environments)
+            {
+                const Environment environment = amEngine->GetEnvironment(id);
+                const Effect* effect = environment.GetEffect();
+                if (effect == nullptr)
+                {
+                    _effects.erase(id);
+                    continue;
+                }
+
+                const auto it = _effects.find(id);
+                if (amount < kEpsilon && it == _effects.end())
+                    continue;
+
+                EnvironmentEffect& entry = it != _effects.end() ? it->second : _effects[id];
+                if (const AmUInt64 version = environment.GetState()->GetEffectVersion(); entry.effectVersion != version)
+                    entry = { version, effect->CreateInstance() };
+
+                if (amount >= kEpsilon)
+                    sends.push_back({ amount, entry.instance });
+            }
+
+            std::ranges::sort(sends, std::ranges::greater{}, &Send::amount);
+        }
+
+        _sends.Publish();
+    }
+
     bool EnvironmentEffectNodeInstance::ShouldSkip() const
     {
-        const auto* layer = GetLayer();
-        const Entity& entity = layer->GetEntity();
-
-        if (!entity.Valid())
-            return true;
-
-        const auto& environments = entity.GetEnvironments();
-        if (environments.empty())
-            return true;
-
-        return false;
+        return _sends.Read().empty();
     }
 
     const AudioBuffer* EnvironmentEffectNodeInstance::Process(const AudioBuffer* input)
     {
-        const auto* layer = GetLayer();
-        const auto& entity = layer->GetEntity();
-        const auto& environments = entity.GetEnvironments();
-        const auto layerId = layer->GetId();
-
-        _items.clear();
-        _items.insert(_items.end(), environments.begin(), environments.end());
-        std::ranges::sort(
-            _items,
-            [](const std::pair<AmEnvironmentID, AmReal32>& a, const std::pair<AmEnvironmentID, AmReal32>& b) -> bool
-            {
-                return a.second > b.second;
-            });
-
         _output.Clear();
 
-        for (const auto& [environment, amount] : _items)
+        for (const Send& send : _sends.Read())
         {
-            if (amount < kEpsilon)
-                continue;
-
-            const Environment& handle = Engine::GetInstance()->GetEnvironment(environment);
-            if (!handle.Valid())
-                continue;
-
-            const auto* effect = static_cast<const EffectImpl*>(handle.GetEffect());
-            if (!_environmentFilters.contains(environment))
-            {
-                const std::unordered_map<AmSoundID, std::shared_ptr<EffectInstance>> map{};
-                _environmentFilters[environment] = std::move(map);
-            }
-
-            if (!_environmentFilters[environment].contains(layerId))
-                _environmentFilters[environment][layerId] = effect->CreateInstance();
-
-            // Clear scratch and process effect
             _scratch.Clear();
 
-            {
-                auto filterInstance = _environmentFilters[environment][layerId]->GetFilter();
-                filterInstance->SetParameter(0, amount);
-                filterInstance->Process(*input, _scratch, input->GetFrameCount(), layer->GetSampleRate());
-            }
+            send.instance->ApplyParameters();
 
-            _output += _scratch;
+            // The dry sound reaches the output through the rest of the pipeline: this node only adds the wet part. The
+            // effect only sets the parameters that change, so its wet amount has to be put back.
+            const auto filter = send.instance->GetFilter();
+            const AmReal32 wet = filter->GetParameter(0);
+            filter->SetParameter(0, 1.0f);
+            filter->Process(*input, _scratch, input->GetFrameCount(), GetLayer()->GetSampleRate());
+            filter->SetParameter(0, wet);
+
+            for (AmSize c = 0, l = _output.GetChannelCount(); c < l; ++c)
+                Gain::ApplyAccumulateConstantGain(send.amount * wet, _scratch[c], 0, _output[c], 0, input->GetFrameCount());
         }
 
         return &_output;

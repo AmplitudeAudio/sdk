@@ -17,7 +17,9 @@
 #ifndef _AM_CORE_COMMON_PLATFORMS_WINDOWS_CONFIG_H
 #define _AM_CORE_COMMON_PLATFORMS_WINDOWS_CONFIG_H
 
-#include <sstream>
+#include <climits>
+#include <string>
+#include <string_view>
 
 // Call policy
 #define AM_CALL_POLICY __cdecl
@@ -50,25 +52,7 @@
 // Macro used to convert a string literal to an AmOsString string at compile-time
 #define AM_OS_STRING(s) L##s
 
-static AM_INLINE std::wstring am_string_widen(const std::string& str)
-{
-    std::wostringstream s;
-    const auto& f = std::use_facet<std::ctype<wchar_t>>(s.getloc());
-    for (const char& i : str)
-        s << f.widen(i);
-    return s.str();
-}
-
-static AM_INLINE std::string am_wstring_narrow(const std::wstring& str)
-{
-    std::ostringstream s;
-    const auto& f = std::use_facet<std::ctype<wchar_t>>(s.getloc());
-    for (const wchar_t& i : str)
-        s << f.narrow(i, 0);
-    return s.str();
-}
-
-// Conversion between OS strings and default strings
+// Conversion between OS strings and default strings. The pointer is only valid until the end of the expression.
 #define AM_OS_STRING_TO_STRING(s) am_wstring_narrow(s).c_str()
 #define AM_STRING_TO_OS_STRING(s) am_string_widen(s).c_str()
 
@@ -82,7 +66,65 @@ static AM_INLINE std::string am_wstring_narrow(const std::wstring& str)
 #ifndef NOMINMAX
 #define NOMINMAX // No need of min and max macros
 #endif // NOMINMAX
-#include <Windows.h> // only needed for OutputDebugStringA, should be solved somehow.
+#include <Windows.h> // OutputDebugStringA, MultiByteToWideChar and WideCharToMultiByte
+
+/**
+ * @brief Converts UTF-8 text to an OS string.
+ *
+ * Text that is not valid UTF-8, like a command line argument in the code page of the system, is widened byte by byte.
+ */
+inline std::wstring am_string_widen(std::string_view str)
+{
+    unsigned int bits = 0;
+    for (const char c : str)
+        bits |= static_cast<unsigned char>(c);
+
+    std::wstring wide(str.size(), L'\0');
+
+    // UTF-8 text never has more UTF-16 units than bytes, so the text always has enough room.
+    if (bits >= 0x80 && str.size() <= INT_MAX)
+    {
+        const int size = static_cast<int>(str.size());
+        if (const int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, str.data(), size, wide.data(), size); length > 0)
+        {
+            wide.resize(static_cast<size_t>(length));
+            return wide;
+        }
+    }
+
+    // ASCII text, or text that is not UTF-8.
+    for (size_t i = 0; i < str.size(); ++i)
+        wide[i] = static_cast<wchar_t>(static_cast<unsigned char>(str[i]));
+    return wide;
+}
+
+/**
+ * @brief Converts an OS string to UTF-8 text.
+ */
+inline std::string am_wstring_narrow(std::wstring_view str)
+{
+    unsigned int bits = 0;
+    for (const wchar_t c : str)
+        bits |= c;
+
+    if (bits < 0x80)
+    {
+        std::string text(str.size(), '\0');
+        for (size_t i = 0; i < str.size(); ++i)
+            text[i] = static_cast<char>(str[i]);
+        return text;
+    }
+
+    // A UTF-16 unit needs at most three bytes in UTF-8. Text whose size does not fit in an int cannot be converted.
+    if (str.size() > INT_MAX / 3)
+        return {};
+
+    std::string text(str.size() * 3, '\0');
+    const int length = WideCharToMultiByte(
+        CP_UTF8, 0, str.data(), static_cast<int>(str.size()), text.data(), static_cast<int>(text.size()), nullptr, nullptr);
+    text.resize(static_cast<size_t>(length));
+    return text;
+}
 
 // AMPLITUDE_ASSERT Config
 #ifdef AM_NO_ASSERTS

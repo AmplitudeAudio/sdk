@@ -16,6 +16,7 @@
 #include <DSP/Gain.h>
 #include <Mixer/InstanceBlending.h>
 #include <Mixer/Nodes/AttenuationNode.h>
+#include <Sound/Attenuation.h>
 
 namespace SparkyStudios::Audio::Amplitude
 {
@@ -63,25 +64,13 @@ namespace SparkyStudios::Audio::Amplitude
                 else
                 {
                     const Entity& entity = layer->GetEntity();
-                    const AmVector3 location = layer->GetLocation();
+                    AMPLITUDE_ASSERT(spatialization != eSpatialization_PositionOrientation || entity.Valid());
 
-                    if (spatialization == eSpatialization_PositionOrientation)
-                    {
-                        AMPLITUDE_ASSERT(entity.Valid());
-                        targetGain *= attenuation->GetGain(location, layer->GetOrientation(), listener);
-                    }
-                    else if (spatialization == eSpatialization_HRTF && entity.Valid())
-                    {
-                        targetGain *= attenuation->GetGain(location, layer->GetOrientation(), listener);
-                    }
-                    else if (spatialization == eSpatialization_Position)
-                    {
-                        // Position-based spatialization, or HRTF-based spatialization without entity
-                        targetGain *= attenuation->GetGain(location, listener);
-                    }
+                    targetGain *= GetSpatializedAttenuationGain(
+                        *attenuation, spatialization, layer->GetLocation(), layer->GetOrientation(), entity.Valid(), listener);
                 }
             }
-            else
+            else if (spatialization != eSpatialization_None)
             {
                 // No sound without listener on an attenuated source
                 targetGain = 0.0f;

@@ -19,6 +19,7 @@
 
 #include <SparkyStudios/Audio/Amplitude/Core/Common.h>
 
+#include <Core/MotionTracker.h>
 #include <Core/Playback/ChannelInternalState.h>
 #include <Math/LinearAlgebra.h>
 #include <Utils/intrusive_list.h>
@@ -57,7 +58,7 @@ namespace SparkyStudios::Audio::Amplitude
          */
         [[nodiscard]] AM_INLINE const AmVector3& GetVelocity() const
         {
-            return _velocity;
+            return _motion.GetVelocity();
         }
 
         /**
@@ -251,12 +252,37 @@ namespace SparkyStudios::Audio::Amplitude
         void Reset();
 
         /**
-         * @brief Updates the inverse matrix of this Entity.
+         * @brief Makes this state a copy of @p other for the audio thread, without its place in the engine's lists.
+         *
+         * @param[in] other The state to copy. When it is @c nullptr, this state becomes invalid.
+         */
+        void CopyFrom(const EntityInternalState* other);
+
+        /**
+         * @brief Whether handles to this state are valid: it is one of the engine's, or a copy of one.
+         */
+        [[nodiscard]] AM_INLINE bool IsAlive() const
+        {
+            return _id != kAmInvalidObjectId && (_isCopy || node.in_list());
+        }
+
+        /**
+         * @brief Updates the velocity and the inverse matrix of this Entity.
          *
          * The Engine calls this method automatically on
          * each frame update.
+         *
+         * @param[in] deltaTime The time elapsed since the last frame, in milliseconds.
          */
-        void Update();
+        void Update(AmTime deltaTime);
+
+        /**
+         * @brief Measures the velocity from the next location on, and not from the last one.
+         */
+        AM_INLINE void RestartMotion()
+        {
+            _motion.Restart();
+        }
 
         ChannelList& GetPlayingSoundList()
         {
@@ -323,9 +349,9 @@ namespace SparkyStudios::Audio::Amplitude
 
     private:
         AmEntityID _id;
+        bool _isCopy = false;
 
-        AmVector3 _lastLocation;
-        AmVector3 _velocity;
+        MotionTracker _motion;
 
         AmVector3 _location;
         Orientation _orientation;

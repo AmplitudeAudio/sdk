@@ -85,7 +85,7 @@ namespace SparkyStudios::Audio::Amplitude
             return; // Don't waste time with an uninitialized state.
 
         const bool playing = !_parent->_playingSoundList.empty();
-        AmReal32 duckGain = _bus.GetState()->_duckGain;
+        AmReal32 duckGain = 1.0f;
 
         if (playing && _transitionPercentage <= 1.0)
         {
@@ -118,7 +118,7 @@ namespace SparkyStudios::Audio::Amplitude
             duckGain = _faderOut->GetFromPercentage(1.0 - _transitionPercentage);
         }
 
-        _bus.GetState()->_duckGain = duckGain;
+        _bus.GetState()->ApplyDuckGain(duckGain);
     }
 
     BusInternalState::~BusInternalState()
@@ -221,12 +221,13 @@ namespace SparkyStudios::Audio::Amplitude
             channel.AdvanceFrame(delta_time);
         }
 
-        // Advance frames in child buses.
+        // Advance frames in child buses: muting a bus silences everything below it.
+        const AmReal32 childGain = _muted ? 0.0f : _gain;
         for (auto&& child_bus : _childBuses)
         {
             if (child_bus)
             {
-                child_bus->AdvanceFrame(delta_time, _gain);
+                child_bus->AdvanceFrame(delta_time, childGain);
             }
         }
     }

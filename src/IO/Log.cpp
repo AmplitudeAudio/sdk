@@ -25,6 +25,46 @@ namespace SparkyStudios::Audio::Amplitude
     // Set while the thread is inside a Logger::ScopedAudioThread.
     static thread_local bool gIsAudioThread = false;
 
+#if AM_PLATFORM_WIN
+    LogOsString::LogOsString(const AmOsChar* text)
+        : value{}
+    {
+        if (text == nullptr)
+            text = L"(null)";
+
+        constexpr int kCapacity = static_cast<int>(sizeof(value)) - 1;
+        const int length = static_cast<int>(wcsnlen(text, kCapacity));
+
+        // A character needs at most three bytes for each of its units, so a third of the room always fits.
+        if (length > 0 && WideCharToMultiByte(CP_UTF8, 0, text, length, value, kCapacity, nullptr, nullptr) == 0)
+        {
+            const int written = WideCharToMultiByte(CP_UTF8, 0, text, kCapacity / 3, value, kCapacity, nullptr, nullptr);
+            value[written] = '\0';
+        }
+    }
+
+    bool NarrowLogFormat(const char* format, char* narrow, AmSize size)
+    {
+        bool isSpecifier = false;
+        AmSize length = 0;
+
+        for (; *format != '\0'; ++format)
+        {
+            if (isSpecifier && format[0] == 'l' && format[1] == 's')
+                continue;
+
+            if (length + 1 >= size)
+                return false;
+
+            isSpecifier = *format == '%' ? !isSpecifier : isSpecifier && std::strchr("-+ #0123456789.*l", *format) != nullptr;
+            narrow[length++] = *format;
+        }
+
+        narrow[length] = '\0';
+        return true;
+    }
+#endif // AM_PLATFORM_WIN
+
     Logger::ScopedAudioThread::ScopedAudioThread()
         : _previous(gIsAudioThread)
     {

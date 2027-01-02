@@ -45,13 +45,10 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             // Still playing: nothing fades yet.
             AM_EXPECT(state->GetChannelState() == eChannelPlaybackState_Playing);
 
-            // Gain updates still reach the voice layer. The frame loop is held so it cannot overwrite the gain.
-            amEngine->Pause(true);
-            Thread::Sleep(100);
+            // Gain updates still reach the voice layer. The next frame overwrites the gain.
             AM_EXPECT(state->GetRealChannel().GetGain(kAmInvalidObjectId) != 0.123f);
             state->SetGain(0.123f);
             AM_EXPECT_EQ(0.123f, state->GetRealChannel().GetGain(kAmInvalidObjectId));
-            amEngine->Pause(false);
 
             // A Stop now overrides the scheduled one: the channel stops within the fade, not at the scheduled frame.
             channel.Stop();
@@ -75,7 +72,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 {
                     return amEngine->GetAudioClock() > target;
                 }));
-            amEngine->WaitUntilFrames(10);
+            AdvanceFrames(10);
             AM_EXPECT_EQ(1, counter->stopped.load());
         }
     };

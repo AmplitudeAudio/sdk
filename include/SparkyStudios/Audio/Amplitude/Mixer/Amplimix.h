@@ -188,6 +188,9 @@ namespace SparkyStudios::Audio::Amplitude
         /**
          * @brief Gets the entity associated with the audio data in the layer.
          *
+         * Like the listener and the rooms of the layer, this is a copy the game thread publishes once per frame. Nodes
+         * can read it on the audio thread, until they return: they must not modify it, nor keep it.
+         *
          * @return The entity associated with the audio data in the layer. If the layer is not associated with
          * an @c Entity, an invalid entity is returned.
          *
@@ -216,9 +219,20 @@ namespace SparkyStudios::Audio::Amplitude
         virtual Room GetRoom() const = 0;
 
         /**
+         * @brief Gets how much of the audio data in the layer is heard in the room it is located in.
+         *
+         * @return The gain of the room returned by @c GetRoom(), in the range [0, 1]. Zero when the layer is not located in a
+         * @c Room.
+         */
+        virtual AmReal32 GetRoomGain() const = 0;
+
+        /**
          * @brief Gets the channel managing the audio data in the layer.
          *
          * Multiple layers can be linked to the same @c Channel.
+         *
+         * @warning The channel belongs to the game thread, and changes while the layer is rendered. Nodes must not read
+         * it: use the getters of the layer instead.
          *
          * @return The channel managing the audio data in the layer.
          *
@@ -301,13 +315,12 @@ namespace SparkyStudios::Audio::Amplitude
         virtual const Attenuation* GetAttenuation() const = 0;
 
         /**
-         * @brief Gets the current sample rate of the audio data in the layer.
+         * @brief Gets the sample rate of the audio data the layer gives to the pipeline.
          *
-         * The current sample rate of the audio data can be different from the original sample rate
-         * stored in the sound format. Its value may change due to the Doppler effect or due to an internal
-         * sample rate conversion to match the one specified in the loaded engine configuration.
+         * The sound is resampled before it enters the pipeline: this is the output sample rate, whatever the sample
+         * rate stored in the sound format, the pitch or the playback speed.
          *
-         * @return The current sample rate of the audio data in the layer.
+         * @return The sample rate of the audio data processed by the pipeline.
          */
         virtual AmUInt32 GetSampleRate() const = 0;
 
@@ -479,7 +492,7 @@ namespace SparkyStudios::Audio::Amplitude
         virtual ~Amplimix() = default;
 
         /**
-         * @brief Saves the information about the rendering audio device.
+         * @brief Saves the information about the rendering audio device. It can be called from the thread of the device.
          *
          * @param[in] deviceID The ID of the audio device.
          * @param[in] deviceName The name of the audio device.
@@ -511,6 +524,9 @@ namespace SparkyStudios::Audio::Amplitude
         /**
          * @brief Processes the audio data by mixing multiple audio sources for the specified number of frames.
          *
+         * The mix is always rendered in 32-bit floats, one buffer per channel. Drivers should prefer @ref MixInterleaved
+         * `MixInterleaved()`, which gives it in the requested output format.
+         *
          * @param[out] outBuffer The buffer to store the mixed audio data.
          * @param[in] frameCount The number of frames to mix.
          *
@@ -521,9 +537,28 @@ namespace SparkyStudios::Audio::Amplitude
         /**
          * @brief Gets the description of the rendering audio device.
          *
+         * The device can change at any time, from a thread of its own: this is a copy.
+         *
+         * @warning Do not call this on the audio thread, since it locks and copies: keep what the mix needs when the device opens.
+         *
          * @return The description of the rendering audio device.
          */
-        [[nodiscard]] virtual const DeviceDescription& GetDeviceDescription() const = 0;
+        [[nodiscard]] virtual DeviceDescription GetDeviceDescription() const = 0;
+
+        /**
+         * @brief Mixes the specified number of frames, and writes them in the format a driver asked for.
+         *
+         * The samples are interleaved, in the @c mRequestedOutputFormat and @c mRequestedOutputChannels of
+         * @ref GetDeviceDescription `GetDeviceDescription()`. The driver only has to convert them if the physical device
+         * expects something else. The 24-bit samples are packed in 3 bytes.
+         *
+         * @param[out] output The buffer to fill, with room for @p frameCount frames. It is filled with silence when
+         * nothing is playing.
+         * @param[in] frameCount The number of frames to mix.
+         *
+         * @return The number of processed frames, @c 0 when nothing is playing.
+         */
+        virtual AmUInt64 MixInterleaved(AmVoidPtr output, AmUInt64 frameCount) = 0;
     };
 } // namespace SparkyStudios::Audio::Amplitude
 

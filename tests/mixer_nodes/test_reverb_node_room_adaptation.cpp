@@ -15,7 +15,6 @@
 #include <SparkyStudios/Audio/Amplitude/Amplitude.h>
 #include <Mixer/Nodes/ReverbNode.h>
 #include <Core/RoomInternalState.h>
-#include <Core/Playback/ChannelInternalState.h>
 
 #include "NodeTestCase.h"
 #include "TestRegistry.h"
@@ -52,24 +51,19 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             roomState.SetId(10);
             constexpr AmVector3 dimensions = { 12.0f, 6.0f, 8.0f };
             roomState.SetDimensions(dimensions);
+            for (AmUInt32 wall = 0; wall < kAmRoomSurfaceCount; ++wall)
+                roomState.SetWallMaterial(static_cast<eRoomWall>(wall), RoomWallMaterial(eRoomWallMaterialType_Marble));
 
             fplutil::intrusive_list roomList(&RoomInternalState::node);
             roomList.push_back(roomState);
-            roomState.Update();
+            roomState.Update(0.0);
 
             Room room(&roomState);
             AM_EXPECT(room.Valid());
             AM_EXPECT(room.GetVolume() > 0.0f);
 
-            ChannelInternalState channelState;
-            channelState.SetRoomGain(room.GetId(), 1.0f);
-
-            Channel channel(&channelState);
-            AM_EXPECT(channel.Valid());
-            AM_EXPECT(channelState.GetRoomGain(room.GetId()) > 0.0f);
-
             GetMockLayer().SetRoom(room);
-            GetMockLayer().SetChannel(channel);
+            GetMockLayer().SetRoomGain(1.0f);
 
             // Room parameters are adapted from geometry on the next Process()
             instance->Reset();
@@ -93,6 +87,12 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             }
 
             AM_EXPECT(totalEnergy > 0.0f);
+
+            // 3. Walls that reflect nothing do not reverberate
+            for (AmUInt32 wall = 0; wall < kAmRoomSurfaceCount; ++wall)
+                roomState.SetWallMaterial(static_cast<eRoomWall>(wall), RoomWallMaterial(eRoomWallMaterialType_Transparent));
+            roomState.Update(0.0);
+            AM_EXPECT(processor->Process(&in) == nullptr);
         }
     };
 

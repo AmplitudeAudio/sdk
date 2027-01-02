@@ -43,7 +43,8 @@ namespace SparkyStudios::Audio::Amplitude
         }
 
     private:
-        void UpdateRoomParameters(const Room& room);
+        /// Returns whether the walls of the room reflect anything.
+        bool UpdateRoomParameters(const Room& room);
 
         /**
          * @brief Clears the reverb tail once when the node stops processing, so it doesn't replay when processing resumes.

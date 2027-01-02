@@ -32,6 +32,9 @@
 #include <Core/Playback/ChannelInstanceInternalState.h>
 #include <Mixer/InstancePipelineTable.h>
 #include <Mixer/LayerGainMixer.h>
+#include <Mixer/LayerScene.h>
+#include <Mixer/OutputConverter.h>
+#include <Mixer/OutputStage.h>
 #include <Mixer/SoundData.h>
 #include <Mixer/Streaming/StreamingThread.h>
 #include <Mixer/Voice/VirtualCursor.h>
@@ -74,12 +77,15 @@ namespace SparkyStudios::Audio::Amplitude
         AmReal32 gain = 1.0f;
         AmReal32 pitch = 1.0f;
         AmReal32 speed = 1.0f;
+        AmReal32 obstruction = 0.0f;
+        AmReal32 occlusion = 0.0f;
         AmUInt64 startFrame = kVoiceAsap; ///< Audio-clock frame of the first sample.
         AmUInt64 startPosition = 0; ///< First source frame.
         AmUInt64 startPositionClock = kVoiceAsap; ///< Audio-clock frame at which startPosition would have been heard;
                                                   ///< the voice advances it to its real start frame.
         AmTime fadeIn = 0.0; ///< Milliseconds; 0 starts at unity.
         AmString faderName; ///< Transport fade curve; empty is linear.
+        AmString fadeInFaderName; ///< Curve of fadeIn; empty uses faderName.
     };
 
     class AmplimixLayerImpl final : public AmplimixLayer
@@ -89,9 +95,10 @@ namespace SparkyStudios::Audio::Amplitude
         std::atomic<eLayerSlot> slot{ eLayerSlot::Free }; // Live from StartVoice() until Destroy()
         std::atomic<bool> detached{ false }; // set by the audio thread once it no longer touches the layer
         Voice* voice = nullptr; // created by StartVoice() (game thread), deleted by Destroy()
+        std::shared_ptr<FaderInstance> fadeOutCurve; // set once by FadeOutVoice(): the voice reads it until Destroy()
         AmReal32 currentSpeed = 1.0f; // smoothed pitch x play speed, audio thread
         std::atomic<eVoiceState> voiceState{ eVoiceState::Idle }; // voice state after the last block, for any thread
-        std::atomic<AmUInt64> voicePosition{ 0 }; // voice source position after the last block, for any thread
+        StreamPlace voicePlace; // where the voice is after the last block, for any thread
         VirtualCursor resumeCursor; // the virtual cursor a scheduled streamed voice resumes; written before the layer is live
         std::atomic<bool> resumesCursor{ false }; // the position of a not yet started voice follows resumeCursor
         std::atomic<AmReal32> gain; // gain
@@ -108,6 +115,7 @@ namespace SparkyStudios::Audio::Amplitude
 
         SoundChunkPool _chunkPool; // pool for reusable SoundChunk allocations
         std::shared_ptr<InstancePipelineTable> instancePipelines; // per-instance pipelines (separate mode), set by mixer commands
+        std::atomic<AmSize> instancePipelineCount{ 0 }; // the size of that table, for the game thread
         std::shared_ptr<InstanceStreamTable> instanceStreams; // per-instance voice streams (separate mode), set by mixer commands
         GainProcessor _mixGain[kAmplimixMaxOutputChannels]; // master x layer gain ramps, audio-thread owned after publication
         AmUInt64 pipelineFrames = 0; // frames per-instance pipelines are pre-configured with, set by StartVoice
@@ -184,6 +192,18 @@ namespace SparkyStudios::Audio::Amplitude
             StreamSource* source = nullptr;
         };
 
+        /// The pipeline of an instance (game thread).
+        struct InstancePipelineEntry
+        {
+            AmChannelInstanceID instanceId = kAmInvalidObjectId; ///< Invalid once detached.
+            std::shared_ptr<PipelineInstance> pipeline; ///< Shared with the audio thread: its use count tells when it let go.
+        };
+
+        std::vector<InstancePipelineEntry> pipelineEntries; // instance pipelines, so that the audio thread never frees one
+
+        std::shared_ptr<LayerSceneBuffer> sceneBuffer; // the scenes published for this layer, set by StartVoice
+        const LayerScene* scene = nullptr; // the scene of the current block; audio thread once the layer is live
+
         std::vector<PendingInstanceAttach> pendingAttaches; // instances whose stream is still filling
         std::vector<InstanceStreamEntry> instanceEntries; // instances with a stream, attached or pending
         std::vector<RetiringInstanceStream> retiringInstances; // detached instance streams not retired yet
@@ -201,15 +221,10 @@ namespace SparkyStudios::Audio::Amplitude
         /**
          * @brief Resets the pipeline to its initial state.
          *
-         * This clears the pipeline's per-block caches and the room update flag; node DSP state persists.
+         * This clears the pipeline's per-block caches; node DSP state persists.
          * Should be called between instance processing in separate mode, when instances share this pipeline.
          */
         void ResetPipeline();
-
-        /**
-         * @brief Clears the room update flag so the next instance can re-initialize room handling.
-         */
-        void ResetRoomUpdateFlag();
 
         [[nodiscard]] AmUInt32 GetId() const override;
         [[nodiscard]] AmUInt64 GetStartPosition() const override;
@@ -225,6 +240,7 @@ namespace SparkyStudios::Audio::Amplitude
         [[nodiscard]] Entity GetEntity() const override;
         [[nodiscard]] Listener GetListener() const override;
         [[nodiscard]] Room GetRoom() const override;
+        [[nodiscard]] AmReal32 GetRoomGain() const override;
         [[nodiscard]] Channel GetChannel() const override;
         [[nodiscard]] Bus GetBus() const override;
         [[nodiscard]] SoundFormat GetSoundFormat() const override;
@@ -257,20 +273,19 @@ namespace SparkyStudios::Audio::Amplitude
         using InstanceData = ChannelInstanceData;
 
         /**
-         * @brief Updates the cached instance data from the channel's published snapshot.
+         * @brief Takes the latest scene published for this layer, and updates the cached instance data from it.
          *
-         * Reads the immutable snapshot published by the game thread (never the
-         * game-owned containers), preserving layer-side cursors for instances whose
-         * id was already present.
+         * Called once per block, before the layer renders (audio thread). The cursors of the instances that were
+         * already there are kept.
          */
-        void UpdateInstanceData();
+        void UpdateScene();
 
         /**
          * @brief Recomputes the obstruction and occlusion a blended channel is rendered with.
          *
          * In blended mode, the instances are one sound: when some have an obstruction or an occlusion of their own,
          * the layer's values are their average, weighted by what each contributes to what the listener hears (its
-         * weight scaled by the attenuation at its distance). Called once per block by UpdateInstanceData().
+         * weight scaled by the attenuation at its distance). Called once per block by UpdateScene().
          */
         void UpdateBlendedInstanceValues();
 
@@ -280,7 +295,7 @@ namespace SparkyStudios::Audio::Amplitude
         std::vector<InstanceData> instanceData;
 
         /**
-         * @brief The instances of the previous block, so that UpdateInstanceData() can carry their cursors over
+         * @brief The instances of the previous block, so that UpdateScene() can carry their cursors over
          * without allocating on the audio thread.
          */
         std::vector<InstanceData> previousInstanceData;
@@ -312,11 +327,21 @@ namespace SparkyStudios::Audio::Amplitude
         bool hasBlendedObstruction = false;
         bool hasBlendedOcclusion = false;
 
-        // The channel's instancing state, as of the snapshot taken at the start of the block. The audio thread never
-        // reads it from the channel: those fields belong to the game thread. Refreshed by UpdateInstanceData().
+        // The channel's instancing state, as of the scene taken at the start of the block. Refreshed by UpdateScene().
         bool instancingEnabled = false;
         eChannelInstanceMode instancingMode = eChannelInstanceMode_Blended;
         ChannelInstanceCursorSlot* cursorSlots = nullptr;
+
+    private:
+        /**
+         * @brief The room of @p index in the scene, invalid for @c LayerScene::kNoRoom.
+         */
+        [[nodiscard]] Room GetSceneRoom(AmUInt32 index) const;
+
+        /**
+         * @brief The index in the scene of the room being rendered: the one of the instance being processed, or the channel's.
+         */
+        [[nodiscard]] AmUInt32 GetCurrentRoomIndex() const;
     };
 
     struct MixerCommand
@@ -367,6 +392,7 @@ namespace SparkyStudios::Audio::Amplitude
         void SetAfterMixCallback(AfterMixCallback callback) override;
 
         AmUInt64 Mix(AudioBuffer** outBuffer, AmUInt64 frameCount) override;
+        AmUInt64 MixInterleaved(AmVoidPtr output, AmUInt64 frameCount) override;
 
         /**
          * @brief Starts @p sound on a new voice (game thread).
@@ -381,6 +407,18 @@ namespace SparkyStudios::Audio::Amplitude
         AmUInt32 StartVoice(SoundData* sound, const VoiceStartOptions& options, AmUInt32 id, AmUInt32 layer);
 
         /**
+         * @brief Gets the layer handle that comes after another one. Its slot is always the next one, and it is never 0.
+         */
+        [[nodiscard]] static AmUInt32 GetNextLayerId(AmUInt32 id);
+
+        /**
+         * @brief Publishes the current scene of a layer, for the audio thread to use from its next block (game thread).
+         *
+         * Does nothing when the layer is not playing for @p id.
+         */
+        void PublishScene(AmUInt32 id, AmUInt32 layer);
+
+        /**
          * @brief Records a transport command for a voice (game thread). Sent by the next @c FlushVoiceCommands().
          */
         void PostVoiceCommand(
@@ -390,7 +428,18 @@ namespace SparkyStudios::Audio::Amplitude
             AmTime duration = 0.0,
             AmUInt64 position = 0,
             AmUInt64 frame = kVoiceAsap,
-            StreamSource* stream = nullptr);
+            StreamSource* stream = nullptr,
+            FaderInstance* curve = nullptr);
+
+        /**
+         * @brief Fades a voice out to a stop with a curve of its own, instead of the one it was started with (game thread).
+         *
+         * @param id The owner id checked against the layer.
+         * @param layer The layer handle.
+         * @param duration The fade duration, in milliseconds.
+         * @param faderName The name of the fader to use.
+         */
+        void FadeOutVoice(AmUInt32 id, AmUInt32 layer, AmTime duration, const AmString& faderName);
 
         /**
          * @brief Seeks a voice to a source position (game thread).
@@ -407,6 +456,12 @@ namespace SparkyStudios::Audio::Amplitude
          * @return @c false if the layer is not playing for @p id or no stream could be created.
          */
         bool SeekVoice(AmUInt32 id, AmUInt32 layer, AmUInt64 position, AmUInt64 clock);
+
+        /**
+         * @brief Checks whether the newest seek of a streamed voice is still waiting: for its stream, its clock, or the seek
+         * before it (game thread). Always @c false for an in-memory voice.
+         */
+        [[nodiscard]] bool HasPendingStreamSeek(AmUInt32 id, AmUInt32 layer);
 
         /**
          * @brief Sends the recorded voice commands to the audio thread (game thread, once per frame).
@@ -435,6 +490,13 @@ namespace SparkyStudios::Audio::Amplitude
         [[nodiscard]] bool GetVoicePosition(AmUInt32 id, AmUInt32 layer, AmUInt64& position) const;
 
         /**
+         * @brief Gets the source position last published by the voice of a layer, and the passes it played to get there.
+         *
+         * @return Empty when the layer is gone or not playing for @p id.
+         */
+        [[nodiscard]] std::optional<StreamPlace::Value> GetVoicePlace(AmUInt32 id, AmUInt32 layer) const;
+
+        /**
          * @brief Gets the number of output frames rendered since the mixer was initialized.
          */
         [[nodiscard]] AmUInt64 GetAudioClock() const;
@@ -459,11 +521,14 @@ namespace SparkyStudios::Audio::Amplitude
          * @param id The channel id owning the layer.
          * @param layer The layer.
          * @param instanceId The instance to attach.
-         * @param cursor The instance's last published cursor, in source frames.
+         * @param cursor The source frame the instance starts at.
+         * @param loopCount The passes it plays, counting the first one. 0 loops forever. Ignored by a voice that does not loop.
          *
-         * @return @c false if the layer is not playing for @p id or the stream could not be created.
+         * @return The stream, whose place the caller can read, or null if the layer is not playing for @p id or the stream could
+         * not be created. To let go of once the instance is detached: until then, its source is not retired.
          */
-        bool AttachInstanceStream(AmUInt32 id, AmUInt32 layer, AmChannelInstanceID instanceId, AmUInt64 cursor = 0);
+        std::shared_ptr<const VoiceStreamSlot> AttachInstanceStream(
+            AmUInt32 id, AmUInt32 layer, AmChannelInstanceID instanceId, AmUInt64 cursor, AmUInt32 loopCount);
 
         /**
          * @brief Removes the voice stream of a separate-mode instance; it is released after the mix (game thread).
@@ -577,12 +642,19 @@ namespace SparkyStudios::Audio::Amplitude
 
         [[nodiscard]] Pipeline* GetPipeline();
 
-        [[nodiscard]] AM_INLINE const DeviceDescription& GetDeviceDescription() const override
+        [[nodiscard]] AM_INLINE DeviceDescription GetDeviceDescription() const override
         {
+            const std::lock_guard lock(_deviceMutex);
             return _device;
         }
 
-        static void IncrementSoundLoopCount(SoundInstance* sound);
+        /**
+         * @brief Gets the sample rate of the mix, without locking.
+         */
+        [[nodiscard]] AM_INLINE AmUInt32 GetOutputSampleRate() const
+        {
+            return _mixOutputSampleRate.load(std::memory_order_relaxed);
+        }
 
         AmUInt32 GetLayerIndex(const AmplimixLayerImpl* layer) const;
         void ActivateLayer(AmUInt32 layerIndex);
@@ -638,16 +710,20 @@ namespace SparkyStudios::Audio::Amplitude
         [[nodiscard]] AmUInt64 GetStreamCapacityFloor(AmUInt32 sampleRate) const;
         void DrainVoiceCommands();
         void UpdateStreams();
-        bool AttachStreamedInstance(AmplimixLayerImpl* layer, AmUInt32 id, AmChannelInstanceID instanceId, AmUInt64 cursor);
+        std::shared_ptr<const VoiceStreamSlot> AttachStreamedInstance(
+            AmplimixLayerImpl* layer, AmUInt32 id, AmChannelInstanceID instanceId, AmUInt64 cursor, AmUInt32 loopCount);
         void PushInstanceAttach(AmplimixLayerImpl* layer, AmUInt32 id, const AmplimixLayerImpl::PendingInstanceAttach& attach);
         void PushActivation(AmplimixLayerImpl* layer);
+
+        /// Fills the next scene of a layer, lets its nodes prepare for it, then publishes it.
+        static void PublishLayerScene(AmplimixLayerImpl* lay);
         void PostStreamSeek(AmplimixLayerImpl* layer);
         bool SeekStreamedLayer(AmplimixLayerImpl* layer, AmUInt64 position, AmUInt64 clock);
         void HandleStreamDropped(AmplimixLayerImpl* layer, StreamSource* stream);
         void RunQueuedSeek(AmplimixLayerImpl* layer);
         void HandleStreamSwapped(AmplimixLayerImpl* layer, const StreamSource* stream);
         void HandleVoiceEvent(const VoiceEvent& event);
-        void HandleVoiceEnded(AmplimixLayerImpl* layer, ChannelInternalState* channelState);
+        void HandleVoiceEnded(AmplimixLayerImpl* layer, AmUInt32 mixerLayerId, ChannelInternalState* channelState);
         bool MixVoice(AmplimixLayerImpl* layer, AudioBuffer* buffer, AmUInt64 offset, AmUInt64 frames, AmUInt64 blockClock);
         void MixVoiceInstances(
             AmplimixLayerImpl* layer, AudioBuffer* buffer, AmUInt64 offset, AmUInt64 frames, AmReal32 gain, AmUInt16 outputChannels);
@@ -676,6 +752,10 @@ namespace SparkyStudios::Audio::Amplitude
         // stores only (no lock, no notification); the game thread polls it from Wait().
         std::atomic<bool> _isMixing{ false };
 
+        OutputStage _outputStage; // audio thread only
+        bool _mixedLastBlock = false; // audio thread only
+        OutputConverter _outputConverter; // audio thread only
+
         AmUInt32 _nextId;
         std::atomic<AmReal32> _masterGain{};
         AmplimixLayerImpl _layers[kAmplimixLayersCount];
@@ -690,20 +770,22 @@ namespace SparkyStudios::Audio::Amplitude
         std::vector<AmUInt32> _streamedLayers; // indices of the layers that stream; guarded by _streamMutex
         std::mutex _voiceOutboxMutex; // transport may be called from any game-side thread; never taken by the audio thread
         std::atomic<AmUInt64> _audioClock{ 0 };
-        AmUInt64 _voiceBlockFrames = 0;
+        std::atomic<AmUInt64> _voiceBlockFrames{ 0 };
 
         Pipeline* _pipeline = nullptr;
         AmSize _maxInstancePipelines = kDefaultMaxInstancePipelines;
 
+        mutable std::mutex _deviceMutex; // guards _device, which the thread of the device updates
         DeviceDescription _device;
 
         // Atomic snapshots of device fields read by the audio thread.
         std::atomic<AmUInt32> _mixOutputSampleRate{};
         std::atomic<PlaybackOutputChannels> _mixOutputChannels{};
+        std::atomic<PlaybackOutputFormat> _mixOutputFormat{ PlaybackOutputFormat::Float32 };
 
         AudioBuffer _scratchBuffer;
 
-        AfterMixCallback _afterMixCallback = nullptr;
+        std::atomic<AfterMixCallback> _afterMixCallback{ nullptr };
     };
 } // namespace SparkyStudios::Audio::Amplitude
 

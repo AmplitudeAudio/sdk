@@ -44,7 +44,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 AM_EXPECT_EQ(state.GetLocation(), location);
                 AM_EXPECT_EQ(wrapper.GetLocation(), location);
 
-                state.Update();
+                state.Update(0.0);
 
                 AM_EXPECT_EQ(state.GetLocation(), location);
                 AM_EXPECT_EQ(wrapper.GetLocation(), location);
@@ -57,7 +57,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 AM_EXPECT_EQ(state.GetLocation(), location);
                 AM_EXPECT_EQ(wrapper.GetLocation(), location);
 
-                wrapper.Update();
+                wrapper.Update(0.0);
 
                 AM_EXPECT_EQ(state.GetLocation(), location);
                 AM_EXPECT_EQ(wrapper.GetLocation(), location);

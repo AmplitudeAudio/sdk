@@ -32,14 +32,14 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         {
             SoundHandle sound = amEngine->GetSoundHandle("test_sound_01");
             Channel channel = amEngine->Play(sound);
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
             AM_EXPECT(channel.Valid());
 
             channel.EnableInstancing(eChannelInstanceMode_Separate);
 
             // Paused: the mixer does not write the slots, the test does.
             channel.Pause();
-            amEngine->WaitUntilFrames(3);
+            AdvanceFrames(3);
 
             // The mixer keeps writing real cursors into the same slots, and a write landing between the test's own
             // stores and the drain turns the expected values into its own. That is no fault of the slots, so the

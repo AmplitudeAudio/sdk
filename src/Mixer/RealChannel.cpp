@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <ranges>
 
 #include <SparkyStudios/Audio/Amplitude/Core/Playback/Channel.h>
@@ -32,6 +33,27 @@
 
 namespace SparkyStudios::Audio::Amplitude
 {
+    namespace
+    {
+        /// The gain of a sound in a container is the one of its entry, on top of the one of the channel.
+        AmReal32 WithEntryGain(const SoundInstance* sound, AmReal32 gain)
+        {
+            const SoundInstanceSettings& settings = sound->GetSettings();
+            if (settings.m_collectionGain)
+                gain *= settings.m_collectionGain->GetValue();
+
+            return settings.m_kind != SoundKind::Standalone ? gain * settings.m_gain.GetValue() : gain;
+        }
+    } // namespace
+
+    AmReal32 WithEntryPitch(const SoundInstanceSettings& settings, AmReal32 pitch)
+    {
+        if (settings.m_collectionPitch)
+            pitch *= settings.m_collectionPitch->GetValue();
+
+        return settings.m_kind != SoundKind::Standalone ? pitch * settings.m_pitch.GetValue() : pitch;
+    }
+
     RealChannel::RealChannel()
         : RealChannel(nullptr)
     {}
@@ -92,8 +114,12 @@ namespace SparkyStudios::Audio::Amplitude
     }
 
     bool RealChannel::Play(
-        const std::vector<SoundInstance*>& instances, const RealChannelPlayOptions& options, std::vector<SoundInstance*>* owned)
+        const std::vector<SoundInstance*>& instances,
+        const std::vector<RealChannelPlayOptions>& options,
+        std::vector<SoundInstance*>* owned)
     {
+        AMPLITUDE_ASSERT(instances.size() == options.size());
+
         if (instances.empty())
             return false;
 
@@ -101,10 +127,10 @@ namespace SparkyStudios::Audio::Amplitude
         std::vector<AmUInt32> layers;
         layers.reserve(instances.size());
 
-        for (SoundInstance* instance : instances)
+        for (std::size_t index = 0; index < instances.size(); ++index)
         {
             // A failed Play(instance, layer) removes its own layer: only the layers started before it remain.
-            if (!Play(instance, layer, options))
+            if (!Play(instances[index], layer, options[index]))
             {
                 // Each started layer owns its sound instance and deletes it with the layer: the caller must not.
                 for (std::size_t i = 0; i < layers.size(); ++i)
@@ -134,7 +160,7 @@ namespace SparkyStudios::Audio::Amplitude
         // A (re)used layer starts without per-instance pipelines.
         data.instanceTableInstalled = false;
         data.attachedInstanceIds.clear();
-        data.attachedStreamIds.clear();
+        data.attachedStreams.clear();
 
         data.soundInstance = sound;
         data.soundInstance->SetChannel(this);
@@ -156,15 +182,20 @@ namespace SparkyStudios::Audio::Amplitude
         VoiceStartOptions options;
         options.loop = data.isLoop;
         options.loopCount = sound->GetSettings().m_loopCount;
-        options.gain = GetGain(layer);
-        options.pitch = _pitch;
+        options.gain = WithEntryGain(sound, data.gain);
+        options.pitch = WithEntryPitch(sound->GetSettings(), _pitch);
         options.speed = _playSpeed;
+        options.obstruction = _parentChannelState->GetObstruction();
+        options.occlusion = _parentChannelState->GetOcclusion();
         options.faderName = _parentChannelState->GetFaderName();
         options.fadeIn = playOptions.fadeIn;
+        options.fadeInFaderName = playOptions.fadeInFader;
         options.startPosition = playOptions.startPosition;
         options.startPositionClock = playOptions.startPositionClock;
         options.startFrame = playOptions.startFrame;
         data.requestedStartFrame = playOptions.startFrame;
+        data.requestedFadeIn = playOptions.fadeIn;
+        data.instanceStarts = playOptions.instanceStarts;
 
         data.mixerLayerId = _mixer->StartVoice(static_cast<SoundData*>(sound->GetUserData()), options, _channelId, 0);
         data.startedChannelId = _channelId;
@@ -180,6 +211,14 @@ namespace SparkyStudios::Audio::Amplitude
             _layers.erase(layer);
             return false;
         }
+
+        if (playOptions.commandFrame != kVoiceAsap)
+            _mixer->PostVoiceCommand(
+                _channelId, data.mixerLayerId, playOptions.commandKind, playOptions.commandFade, 0, playOptions.commandFrame);
+
+        data.seek.reset();
+        if (playOptions.seek && _mixer->SeekVoice(_channelId, data.mixerLayerId, playOptions.seek->position, playOptions.seek->clock))
+            data.seek = playOptions.seek;
 
         // A sound that starts on a channel already in separate mode gets its instance pipelines now.
         if (success)
@@ -286,11 +325,7 @@ namespace SparkyStudios::Audio::Amplitude
     void RealChannel::SetGain(AmReal32 gain, AmUInt32 layer)
     {
         auto& data = _layers.at(layer);
-        AmReal32 finalGain = gain;
-        if (data.soundInstance->GetSettings().m_kind != SoundKind::Standalone)
-            finalGain = gain * data.soundInstance->GetSettings().m_gain.GetValue();
-
-        _mixer->SetGain(_channelId, data.mixerLayerId, finalGain);
+        _mixer->SetGain(_channelId, data.mixerLayerId, WithEntryGain(data.soundInstance, gain));
         data.gain = gain;
     }
 
@@ -418,7 +453,7 @@ namespace SparkyStudios::Audio::Amplitude
         return any;
     }
 
-    void RealChannel::FadeOutLayer(AmUInt32 layer, AmTime duration)
+    void RealChannel::FadeOutLayer(AmUInt32 layer, AmTime duration, const AmString& fader)
     {
         AMPLITUDE_ASSERT(Valid());
         auto& data = _layers.at(layer);
@@ -427,7 +462,7 @@ namespace SparkyStudios::Audio::Amplitude
         if (data.mixerLayerId == kAmInvalidObjectId)
             return;
 
-        _mixer->PostVoiceCommand(_channelId, data.mixerLayerId, eVoiceCommandKind::Stop, duration);
+        _mixer->FadeOutVoice(_channelId, data.mixerLayerId, duration, fader);
 
         data.stopping = true;
     }
@@ -460,6 +495,45 @@ namespace SparkyStudios::Audio::Amplitude
         return kVoiceAsap;
     }
 
+    const SoundInstance* RealChannel::GetSoundInstance(AmUInt32 mixerLayerId) const
+    {
+        for (const auto& [index, data] : _layers)
+            if (data.mixerLayerId == mixerLayerId)
+                return data.soundInstance;
+
+        return nullptr;
+    }
+
+    bool RealChannel::IsLayerStopping(AmUInt32 mixerLayerId) const
+    {
+        for (const auto& [index, data] : _layers)
+            if (data.mixerLayerId == mixerLayerId)
+                return data.stopping;
+
+        return false;
+    }
+
+    bool RealChannel::HasOtherLayer(AmUInt32 mixerLayerId) const
+    {
+        for (const auto& [index, data] : _layers)
+            if (data.mixerLayerId != mixerLayerId && data.mixerLayerId != kAmInvalidObjectId && !data.stopping)
+                return true;
+
+        return false;
+    }
+
+    void RealChannel::StopMixerLayer(AmUInt32 mixerLayerId)
+    {
+        for (const auto& [index, data] : _layers)
+        {
+            if (data.mixerLayerId != mixerLayerId)
+                continue;
+
+            Halt(index);
+            return;
+        }
+    }
+
     void RealChannel::MarkLayerPaused(AmUInt32 mixerLayerId)
     {
         for (auto& [index, data] : _layers)
@@ -482,13 +556,20 @@ namespace SparkyStudios::Audio::Amplitude
     {
         AMPLITUDE_ASSERT(Valid());
 
-        if (_layers.size() != 1)
+        if (_layers.empty())
+        {
+            amLogWarning("Cannot seek real channel " AM_ID_CHAR_FMT ". It did not start yet.", _channelId);
+            return false;
+        }
+
+        LayerData* layer = FindSingleLayer();
+        if (layer == nullptr)
         {
             amLogWarning("Cannot seek real channel " AM_ID_CHAR_FMT ". Seeking is only supported on single-layer channels.", _channelId);
             return false;
         }
 
-        const auto& data = _layers.begin()->second;
+        LayerData& data = *layer;
         if (data.mixerLayerId == kAmInvalidObjectId || data.soundInstance == nullptr)
             return false;
 
@@ -496,17 +577,43 @@ namespace SparkyStudios::Audio::Amplitude
         if (soundData == nullptr || soundData->format.GetSampleRate() == 0)
             return false;
 
-        const AmTime clampedPosition = std::max<AmTime>(position, 0.0);
-        const AmUInt64 cursor = static_cast<AmUInt64>(clampedPosition * static_cast<AmTime>(soundData->format.GetSampleRate()) / kAmSecond);
+        const AmUInt64 cursor = ToSourceFrame(position, soundData->format, soundData->length);
+        if (!_mixer->SeekVoice(_channelId, data.mixerLayerId, cursor, clock))
+            return false;
 
-        return _mixer->SeekVoice(_channelId, data.mixerLayerId, cursor, clock);
+        // A streamed voice only keeps its newest seek, and may wait for its stream. An in-memory one carries out all of them.
+        const AmUInt64 now = _mixer->GetAudioClock();
+        const bool scheduled = clock != kVoiceAsap && clock > now;
+        if (scheduled || data.isStream)
+            data.seek = { cursor, scheduled ? clock : now };
+
+        return true;
+    }
+
+    std::optional<ScheduledSeek> RealChannel::GetPendingSeek(const LayerData& data) const
+    {
+        if (!data.seek)
+            return std::nullopt;
+
+        // The frame the clock is at is not rendered yet.
+        const bool pending =
+            data.isStream ? _mixer->HasPendingStreamSeek(_channelId, data.mixerLayerId) : data.seek->clock >= _mixer->GetAudioClock();
+        return pending ? data.seek : std::nullopt;
+    }
+
+    AmUInt64 RealChannel::ToSourceFrame(AmTime position, const SoundFormat& format, AmUInt64 length)
+    {
+        // The position can come from an asset. One that is not a number is the beginning, and a huge one does not fit in a cursor.
+        const AmTime frames = std::fmax(position, 0.0) * static_cast<AmTime>(format.GetSampleRate()) / kAmSecond;
+        return static_cast<AmUInt64>(std::min(frames, static_cast<AmTime>(length)));
     }
 
     AmTime RealChannel::GetPlaybackPosition() const
     {
         AMPLITUDE_ASSERT(Valid());
 
-        if (_layers.size() != 1)
+        const LayerData* layer = FindSingleLayer();
+        if (layer == nullptr)
         {
             amLogWarning(
                 "Cannot query playback position for real channel " AM_ID_CHAR_FMT
@@ -515,7 +622,7 @@ namespace SparkyStudios::Audio::Amplitude
             return 0.0;
         }
 
-        const auto& data = _layers.begin()->second;
+        const LayerData& data = *layer;
         if (data.mixerLayerId == kAmInvalidObjectId || data.soundInstance == nullptr)
             return 0.0;
 
@@ -539,11 +646,7 @@ namespace SparkyStudios::Audio::Amplitude
             if (data.mixerLayerId == 0)
                 continue;
 
-            AmReal32 finalPitch = pitch;
-            if (data.soundInstance->GetSettings().m_kind != SoundKind::Standalone)
-                finalPitch = pitch * data.soundInstance->GetSettings().m_pitch.GetValue();
-
-            _mixer->SetPitch(_channelId, data.mixerLayerId, finalPitch);
+            _mixer->SetPitch(_channelId, data.mixerLayerId, WithEntryPitch(data.soundInstance->GetSettings(), pitch));
         }
 
         _pitch = pitch;
@@ -575,6 +678,13 @@ namespace SparkyStudios::Audio::Amplitude
 
             _mixer->SetObstruction(_channelId, data.mixerLayerId, obstruction);
         }
+    }
+
+    void RealChannel::PublishScene()
+    {
+        for (const LayerData& data : _layers | std::views::values)
+            if (data.mixerLayerId != 0 && data.mixerLayerId != kAmInvalidObjectId)
+                _mixer->PublishScene(data.startedChannelId, data.mixerLayerId);
     }
 
     void RealChannel::SetOcclusion(AmReal32 occlusion)
@@ -623,9 +733,9 @@ namespace SparkyStudios::Audio::Amplitude
                 it = data.attachedInstanceIds.erase(it);
             }
 
-            for (auto it = data.attachedStreamIds.begin(); it != data.attachedStreamIds.end();)
+            for (auto it = data.attachedStreams.begin(); it != data.attachedStreams.end();)
             {
-                const AmChannelInstanceID id = *it;
+                const AmChannelInstanceID id = it->first;
                 const bool alive = std::ranges::any_of(
                     instances,
                     [id](const ChannelInstanceData& instance)
@@ -640,7 +750,7 @@ namespace SparkyStudios::Audio::Amplitude
                 }
 
                 AM_UNUSED(_mixer->DetachInstanceStream(_channelId, data.mixerLayerId, id));
-                it = data.attachedStreamIds.erase(it);
+                it = data.attachedStreams.erase(it);
             }
 
             if (instances.empty())
@@ -655,11 +765,13 @@ namespace SparkyStudios::Audio::Amplitude
             // Every instance renders through its own stream, so it keeps its own cursor and resampler phase.
             for (const auto& instance : instances)
             {
-                if (std::ranges::find(data.attachedStreamIds, instance.instanceId) != data.attachedStreamIds.end())
+                if (data.attachedStreams.contains(instance.instanceId))
                     continue;
 
-                if (_mixer->AttachInstanceStream(_channelId, data.mixerLayerId, instance.instanceId, instance.cursor))
-                    data.attachedStreamIds.push_back(instance.instanceId);
+                // Not the cursor of the snapshot: that one may come from another sound of the channel.
+                const auto [position, loopCount] = data.GetInstanceStart(instance.instanceId);
+                if (auto stream = _mixer->AttachInstanceStream(_channelId, data.mixerLayerId, instance.instanceId, position, loopCount))
+                    data.attachedStreams.emplace(instance.instanceId, std::move(stream));
             }
 
             // Per-instance pipelines are capped; instances beyond the cap share the layer pipeline.
@@ -677,8 +789,7 @@ namespace SparkyStudios::Audio::Amplitude
                     if (!_instancePipelineOverflowWarned)
                     {
                         amLogWarning(
-                            "Channel instance pipelines cap (%zu) reached: extra instances share one pipeline.",
-                            static_cast<size_t>(cap));
+                            "Channel instance pipelines cap (%zu) reached: extra instances share one pipeline.", static_cast<size_t>(cap));
                         _instancePipelineOverflowWarned = true;
                     }
 
@@ -740,7 +851,7 @@ namespace SparkyStudios::Audio::Amplitude
     bool RealChannel::HasSoundingLayers() const
     {
         // Not gated on Valid(): a demoted channel has lost its real channel id but its voices keep releasing on
-        // layers started with the old one, and must not be recycled (Reset() clears the listener they still read).
+        // layers started with the old one.
         if (_mixer == nullptr)
             return false;
 
@@ -768,6 +879,59 @@ namespace SparkyStudios::Audio::Amplitude
             return;
 
         SyncInstancePipelines(snapshot.instances);
+    }
+
+    InstanceStart RealChannel::LayerData::GetInstanceStart(AmChannelInstanceID id) const
+    {
+        if (const auto it = instanceStarts.find(id); it != instanceStarts.end())
+            return it->second;
+
+        return { 0, soundInstance->GetSoundImpl()->GetLoopCount() };
+    }
+
+    InstanceStart RealChannel::LayerData::GetInstancePlace(AmChannelInstanceID id) const
+    {
+        InstanceStart place = GetInstanceStart(id);
+
+        const auto stream = attachedStreams.find(id);
+        if (stream == attachedStreams.end())
+            return place;
+
+        if (const auto rendered = stream->second->place.Load())
+        {
+            place.position = rendered->position;
+
+            // 0 loops forever. Otherwise the current pass is always left, even over.
+            if (place.loopCount != 0)
+                place.loopCount = place.loopCount > rendered->passesDone ? place.loopCount - rendered->passesDone : 1;
+        }
+
+        return place;
+    }
+
+    const RealChannel::LayerData* RealChannel::FindSingleLayer() const
+    {
+        if (_layers.size() == 1)
+            return &_layers.begin()->second;
+
+        const LayerData* single = nullptr;
+        for (const LayerData& data : _layers | std::views::values)
+        {
+            if (data.stopping)
+                continue;
+
+            if (single != nullptr)
+                return nullptr;
+
+            single = &data;
+        }
+
+        return single;
+    }
+
+    RealChannel::LayerData* RealChannel::FindSingleLayer()
+    {
+        return const_cast<LayerData*>(std::as_const(*this).FindSingleLayer());
     }
 
     AmUInt32 RealChannel::FindFreeLayer(AmUInt32 layerIndex) const

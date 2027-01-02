@@ -88,5 +88,32 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         }
     };
 
+    AM_TEST_CASE(EngineTestCase, mixer_voice, transport_envelope_curve_of_one_fade)
+    {
+    public:
+        void Run() override
+        {
+            const auto once = Fader::Construct("EaseIn");
+            TransportEnvelope envelope;
+            envelope.Initialize(Fader::Construct("Linear"), 48000);
+            envelope.SetGain(0.0f);
+
+            AudioBuffer gains(4800, 1);
+            envelope.FadeTo(1.0f, 100.0, once.get());
+            envelope.Render(gains[0], 0, 4800);
+
+            const auto reference = Fader::Construct("EaseIn");
+            reference->Set(0.0, 1.0);
+            AM_EXPECT(std::abs(gains[0][2399] - reference->GetFromPercentage(0.5)) < 1e-4);
+            AM_EXPECT_EQ(1.0f, gains[0][4799]);
+
+            // The next fade is back to the curve of the envelope.
+            envelope.FadeTo(0.0f, 100.0);
+            envelope.Render(gains[0], 0, 4800);
+            AM_EXPECT(std::abs(gains[0][2399] - 0.5f) < 1e-4f);
+        }
+    };
+
     AM_REGISTER_TEST(mixer_voice, transport_envelope_uses_fader_curve);
+    AM_REGISTER_TEST(mixer_voice, transport_envelope_curve_of_one_fade);
 } // namespace SparkyStudios::Audio::Amplitude::Tests

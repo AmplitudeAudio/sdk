@@ -188,15 +188,20 @@ namespace SparkyStudios::Audio::Amplitude
         if (m_layer == nullptr)
             return nullptr;
 
-        if (_lastOutputBuffer != nullptr)
+        if (_processed)
             return _lastOutputBuffer;
 
         // Check if node should be skipped, so we avoid triggering upstream processing in dead paths.
         if (ShouldSkip())
+        {
+            _processed = true;
             return nullptr;
+        }
 
         if (_processingBuffer == nullptr)
             Consume();
+
+        _processed = true;
 
         if (_processingBuffer == nullptr && !_processOnEmptyInputBuffer)
             return nullptr;
@@ -208,6 +213,7 @@ namespace SparkyStudios::Audio::Amplitude
     {
         _processingBuffer = nullptr;
         _lastOutputBuffer = nullptr;
+        _processed = false;
     }
 
     void ProcessorNodeInstance::Configure(AmUInt64 frameCount, AmUInt16 channelCount)
@@ -338,7 +344,10 @@ namespace SparkyStudios::Audio::Amplitude
         _buffer = buffer;
 
         if (const auto effect = GetLayer()->GetEffect(); effect != nullptr)
+        {
+            effect->ApplyParameters();
             _filter = effect->GetFilter();
+        }
     }
 
     const AudioBuffer* InputNodeInstance::Provide()

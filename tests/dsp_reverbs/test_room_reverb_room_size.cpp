@@ -29,10 +29,10 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         void Run() override
         {
             RoomReverb smallRoom(48000);
-            smallRoom.SetRoomSize(0.1f);
+            smallRoom.SetReverbTime(0.5f);
 
             RoomReverb largeRoom(48000);
-            largeRoom.SetRoomSize(0.9f);
+            largeRoom.SetReverbTime(3.0f);
 
             AudioBuffer in(4096, 1);
             AudioBuffer outSmall(4096, 2);

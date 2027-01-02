@@ -33,11 +33,11 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
             // Change value away from default
             rtpc->SetValue(rtpc->GetMaxValue());
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
 
             // Reset should return to default
             rtpc->Reset();
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
 
             AM_EXPECT(std::abs(rtpc->GetValue() - defaultValue) < 0.01);
         }

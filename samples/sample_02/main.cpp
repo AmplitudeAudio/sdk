@@ -56,7 +56,7 @@ const AmOsString kSoundBank = AM_OS_STRING("sample_02.ambank");
 constexpr char kInstructionsTexture[] = "./assets/textures/instructions.bmp";
 constexpr char kChannelTexture[] = "./assets/textures/channel.bmp";
 constexpr char kListenerTexture[] = "./assets/textures/listener.bmp";
-constexpr char kSoundHandleName[] = "throw_collection_1";
+constexpr char kSoundHandleName[] = "choir";
 
 AmInt32 gListenerIdCounter = 0;
 
@@ -135,7 +135,7 @@ private:
     Bus master_bus_;
     SDL_Window* window_;
     SDL_Renderer* renderer_;
-    CollectionHandle sound_handle_;
+    SoundHandle sound_handle_;
     SDL_Texture* instructions_texture_;
 
     std::vector<ChannelIcon> channel_icons_;
@@ -244,7 +244,7 @@ bool SampleState::Initialize()
     master_bus_ = amEngine->FindBus(kAmMasterBusId);
 
     // Cache the SoundHandle to the sound we want to play.
-    sound_handle_ = amEngine->GetCollectionHandle(kSoundHandleName);
+    sound_handle_ = amEngine->GetSoundHandle(kSoundHandleName);
     if (sound_handle_ == nullptr)
     {
         fprintf(stderr, "Could not find sound handle %s\n", kSoundHandleName);
@@ -418,7 +418,7 @@ void SampleState::HandleInput()
                 {
                     Entity entity = amEngine->AddEntity(++gListenerIdCounter);
                     entity.SetLocation({ new_channel_location_.x, 0.0f, new_channel_location_.y });
-                    Channel channel = amEngine->Play(101, entity);
+                    Channel channel = amEngine->Play(sound_handle_, entity);
                     if (channel.Valid())
                     {
                         channel_icons_.emplace_back();

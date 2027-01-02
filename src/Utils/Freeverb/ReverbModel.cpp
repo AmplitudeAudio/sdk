@@ -249,6 +249,15 @@ namespace Freeverb
         _dirty = true;
     }
 
+    void ReverbModel::SetFeedback(AmReal32 value)
+    {
+        if (_roomSize == value)
+            return;
+
+        _roomSize = value;
+        _dirty = true;
+    }
+
     AmReal32 ReverbModel::GetRoomSize() const
     {
         return (_roomSize - kOffsetRoom) / kScaleRoom;

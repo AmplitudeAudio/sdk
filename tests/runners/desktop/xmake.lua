@@ -115,8 +115,8 @@ target("amplitude_tests")
     end)
 target_end()
 
--- Desktop runner for the tests that load plugins from shared libraries (`*__shared.cpp`). It links the shared SDK, like the
--- plugins it loads, and sits next to them so the engine finds them in the executable directory.
+-- Desktop runner for the tests that need the shared SDK (`*__shared.cpp`): those that load plugins from shared libraries, and
+-- those that check what it exports. It sits next to the plugins, so the engine finds them in the executable directory.
 target("amplitude_tests_shared")
     set_kind("binary")
     set_default(false)

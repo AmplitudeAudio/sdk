@@ -140,7 +140,7 @@ jobs:
 
       - name: Pack
         shell: bash
-        run: ${{ matrix.config.archiver }} ./${{ matrix.build_type }}_sdk_${{ matrix.config.arch }}-${{ matrix.config.plat }}.7z LICENSE NOTICE README.md sdk
+        run: ${{ matrix.config.archiver }} ./${{ matrix.build_type }}_sdk_${{ matrix.config.arch }}-${{ matrix.config.plat }}${{ matrix.config.toolchain && format('-{0}', matrix.config.toolchain) || '' }}.7z LICENSE NOTICE README.md sdk
 
       - name: Upload
         uses: actions/upload-artifact@v4
@@ -159,6 +159,6 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           upload_url: ${{ github.event.release.upload_url }}
-          asset_path: ./${{ matrix.build_type }}_sdk_${{ matrix.config.arch }}-${{ matrix.config.plat }}.7z
-          asset_name: ${{ matrix.build_type }}_sdk_${{ matrix.config.arch }}-${{ matrix.config.plat }}.7z
+          asset_path: ./${{ matrix.build_type }}_sdk_${{ matrix.config.arch }}-${{ matrix.config.plat }}${{ matrix.config.toolchain && format('-{0}', matrix.config.toolchain) || '' }}.7z
+          asset_name: ${{ matrix.build_type }}_sdk_${{ matrix.config.arch }}-${{ matrix.config.plat }}${{ matrix.config.toolchain && format('-{0}', matrix.config.toolchain) || '' }}.7z
           asset_content_type: application/x-7z-compressed

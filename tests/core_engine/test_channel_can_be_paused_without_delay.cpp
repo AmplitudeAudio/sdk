@@ -29,7 +29,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AmVector3 location = { 10.0f, 20.0f, 30.0f };
             AmReal32 userGain = 0.36f;
             Channel channel = amEngine->Play(100, location, userGain);
-            amEngine->WaitUntilFrames(2); // Playing is done in the next frame
+            AdvanceFrames(2); // Playing is done in the next frame
 
             AM_EXPECT(channel.Valid());
             AM_EXPECT(channel.Playing());
@@ -39,7 +39,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT_EQ(channel.GetPlaybackState(), eChannelPlaybackState_Paused);
             AM_EXPECT_NOT(channel.Playing());
 
-            Thread::Sleep(kAmSecond); // wait for sixty frames
+            AdvanceFrames(60);
 
             // Test resuming without delay
             channel.Resume(0);

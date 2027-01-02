@@ -38,7 +38,9 @@ namespace SparkyStudios::Audio::Amplitude
         explicit ConeAttenuationZone(const ConeZoneSettings* settings)
             : AttenuationZoneImpl()
             , ConeZone(ConeShape::Create(settings->inner()), ConeShape::Create(settings->outer()))
-        {}
+        {
+            SetLocation(kVector3Zero);
+        }
 
         float GetAttenuationFactor(const Attenuation*, const AmVector3& soundLocation, const Listener& listener) override;
         float GetAttenuationFactor(const Attenuation*, const Entity& entity, const Listener& listener) override;
@@ -54,7 +56,9 @@ namespace SparkyStudios::Audio::Amplitude
         explicit SphereAttenuationZone(const SphereZoneSettings* settings)
             : AttenuationZoneImpl()
             , SphereZone(SphereShape::Create(settings->inner()), SphereShape::Create(settings->outer()))
-        {}
+        {
+            SetLocation(kVector3Zero);
+        }
 
         float GetAttenuationFactor(const Attenuation*, const AmVector3& soundLocation, const Listener& listener) override;
         float GetAttenuationFactor(const Attenuation*, const Entity& entity, const Listener& listener) override;
@@ -70,7 +74,9 @@ namespace SparkyStudios::Audio::Amplitude
         explicit BoxAttenuationZone(const BoxZoneSettings* settings)
             : AttenuationZoneImpl()
             , BoxZone(BoxShape::Create(settings->inner()), BoxShape::Create(settings->outer()))
-        {}
+        {
+            SetLocation(kVector3Zero);
+        }
 
         float GetAttenuationFactor(const Attenuation*, const AmVector3& soundLocation, const Listener& listener) override;
         float GetAttenuationFactor(const Attenuation*, const Entity& entity, const Listener& listener) override;
@@ -86,14 +92,17 @@ namespace SparkyStudios::Audio::Amplitude
         explicit CapsuleAttenuationZone(const CapsuleZoneSettings* settings)
             : AttenuationZoneImpl()
             , CapsuleZone(CapsuleShape::Create(settings->inner()), CapsuleShape::Create(settings->outer()))
-        {}
+        {
+            SetLocation(kVector3Zero);
+        }
 
         float GetAttenuationFactor(const Attenuation*, const AmVector3& soundLocation, const Listener& listener) override;
         float GetAttenuationFactor(const Attenuation*, const Entity& entity, const Listener& listener) override;
         float GetAttenuationFactor(
             const Attenuation*, const AmVector3& soundLocation, const Orientation& soundOrientation, const Listener& listener) override;
 
-        float GetFactor(const Attenuation* attenuation, const AmVector3& soundLocation, const Listener& listener, AmMatrix4 lookAt);
+    private:
+        [[nodiscard]] AmReal32 GetGainAt(const Attenuation* attenuation, const AmVector3& position) const;
     };
 } // namespace SparkyStudios::Audio::Amplitude
 

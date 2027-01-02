@@ -24,9 +24,26 @@
 #include <sstream>
 #include <unordered_map>
 
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+#define AM_SANITIZER_BUILD
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+#define AM_SANITIZER_BUILD
+#endif
+#endif
+
 namespace SparkyStudios::Audio::Amplitude
 {
     static MemoryManager* gMemManager = nullptr;
+
+    // Every pool commits all its buckets up front, for blocks of up to 64 bytes. Past them it uses the system allocator.
+#if defined(AM_SANITIZER_BUILD)
+    // Sanitizers cannot see errors inside a bucket: every block comes from the system allocator.
+    constexpr AmUInt32 kDefaultBucketsCount = 0;
+#else
+    constexpr AmUInt32 kDefaultBucketsCount = 4;
+#endif
+    constexpr AmSize kDefaultBucketSize = 256 * 1024;
 
 #if !defined(AM_NO_MEMORY_STATS)
     /**
@@ -165,7 +182,7 @@ namespace SparkyStudios::Audio::Amplitude
 #endif
     {
         if (_allocator == nullptr)
-            _allocator = std::make_unique<DefaultMemoryAllocator>(4, 16 * 1024 * 1024);
+            _allocator = std::make_unique<DefaultMemoryAllocator>(kDefaultBucketsCount, kDefaultBucketSize);
 
 #if !defined(AM_NO_MEMORY_STATS)
         for (AmUInt32 i = 0; i < eMemoryPoolKind_COUNT; ++i)

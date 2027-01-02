@@ -66,7 +66,6 @@ namespace SparkyStudios::Audio::Amplitude
 
     bool Channel::Playing() const
     {
-        AMPLITUDE_ASSERT(Valid());
         if (IsValidStateId())
             return _state->Playing();
 
@@ -75,7 +74,6 @@ namespace SparkyStudios::Audio::Amplitude
 
     void Channel::Stop(AmTime duration) const
     {
-        AMPLITUDE_ASSERT(Valid());
         if (!IsValidStateId())
             return;
 
@@ -90,7 +88,6 @@ namespace SparkyStudios::Audio::Amplitude
 
     void Channel::Pause(AmTime duration) const
     {
-        AMPLITUDE_ASSERT(Valid());
         if (!IsValidStateId())
             return;
 
@@ -105,7 +102,6 @@ namespace SparkyStudios::Audio::Amplitude
 
     void Channel::Resume(AmTime duration) const
     {
-        AMPLITUDE_ASSERT(Valid());
         if (!IsValidStateId())
             return;
 
@@ -120,7 +116,6 @@ namespace SparkyStudios::Audio::Amplitude
 
     void Channel::Stop(AmTime duration, AmUInt64 clock) const
     {
-        AMPLITUDE_ASSERT(Valid());
         if (!IsValidStateId() || _state->Stopped())
             return;
 
@@ -129,7 +124,6 @@ namespace SparkyStudios::Audio::Amplitude
 
     void Channel::Pause(AmTime duration, AmUInt64 clock) const
     {
-        AMPLITUDE_ASSERT(Valid());
         if (!IsValidStateId() || _state->Paused())
             return;
 
@@ -138,7 +132,6 @@ namespace SparkyStudios::Audio::Amplitude
 
     void Channel::Resume(AmTime duration, AmUInt64 clock) const
     {
-        AMPLITUDE_ASSERT(Valid());
         if (!IsValidStateId() || _state->Playing() || _state->Stopped())
             return;
 
@@ -147,19 +140,16 @@ namespace SparkyStudios::Audio::Amplitude
 
     bool Channel::SetPlaybackPosition(AmTime position, AmUInt64 clock) const
     {
-        AMPLITUDE_ASSERT(Valid());
         return IsValidStateId() && _state->SetPlaybackPosition(position, clock);
     }
 
     bool Channel::ScheduleStart(AmUInt64 clock) const
     {
-        AMPLITUDE_ASSERT(Valid());
         return IsValidStateId() && _state->ScheduleStart(clock);
     }
 
     bool Channel::SetPlaybackPosition(AmTime position) const
     {
-        AMPLITUDE_ASSERT(Valid());
         if (!IsValidStateId())
             return false;
 
@@ -168,7 +158,6 @@ namespace SparkyStudios::Audio::Amplitude
 
     AmTime Channel::GetPlaybackPosition() const
     {
-        AMPLITUDE_ASSERT(Valid());
         if (IsValidStateId())
             return _state->GetPlaybackPosition();
 
@@ -177,7 +166,6 @@ namespace SparkyStudios::Audio::Amplitude
 
     const AmVector3& Channel::GetLocation() const
     {
-        AMPLITUDE_ASSERT(Valid());
         if (IsValidStateId())
             return _state->GetLocation();
 
@@ -186,21 +174,18 @@ namespace SparkyStudios::Audio::Amplitude
 
     void Channel::SetLocation(const AmVector3& location) const
     {
-        AMPLITUDE_ASSERT(Valid());
         if (IsValidStateId())
             _state->SetLocation(location);
     }
 
     void Channel::SetGain(const AmReal32 gain) const
     {
-        AMPLITUDE_ASSERT(Valid());
         if (IsValidStateId())
             _state->SetUserGain(gain);
     }
 
     AmReal32 Channel::GetGain() const
     {
-        AMPLITUDE_ASSERT(Valid());
         if (IsValidStateId())
             return _state->GetUserGain();
 
@@ -209,26 +194,22 @@ namespace SparkyStudios::Audio::Amplitude
 
     eChannelPlaybackState Channel::GetPlaybackState() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetChannelState();
+        return IsValidStateId() ? _state->GetChannelState() : eChannelPlaybackState_Stopped;
     }
 
     Entity Channel::GetEntity() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetEntity();
+        return IsValidStateId() ? _state->GetEntity() : Entity();
     }
 
     Listener Channel::GetListener() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetListener();
+        return IsValidStateId() ? _state->GetListener() : Listener();
     }
 
     Room Channel::GetRoom() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetRoom();
+        return IsValidStateId() ? _state->GetRoom() : Room();
     }
 
     ChannelInternalState* Channel::GetState() const
@@ -238,8 +219,6 @@ namespace SparkyStudios::Audio::Amplitude
 
     void Channel::On(const eChannelEvent event, ChannelEventCallback callback, void* userData) const
     {
-        AMPLITUDE_ASSERT(Valid());
-
         if (!IsValidStateId())
             return;
 
@@ -256,12 +235,11 @@ namespace SparkyStudios::Audio::Amplitude
 
     bool Channel::IsValidStateId() const
     {
-        return _state->GetChannelStateId() == _stateId;
+        return Valid() && _state->GetChannelStateId() == _stateId;
     }
 
     void Channel::EnableInstancing(eChannelInstanceMode mode) const
     {
-        AMPLITUDE_ASSERT(Valid());
         if (!IsValidStateId())
             return;
 
@@ -270,7 +248,6 @@ namespace SparkyStudios::Audio::Amplitude
 
     void Channel::DisableInstancing() const
     {
-        AMPLITUDE_ASSERT(Valid());
         if (!IsValidStateId())
             return;
 
@@ -279,7 +256,6 @@ namespace SparkyStudios::Audio::Amplitude
 
     bool Channel::IsInstancingEnabled() const
     {
-        AMPLITUDE_ASSERT(Valid());
         if (!IsValidStateId())
             return false;
 
@@ -288,7 +264,6 @@ namespace SparkyStudios::Audio::Amplitude
 
     eChannelInstanceMode Channel::GetInstancingMode() const
     {
-        AMPLITUDE_ASSERT(Valid());
         if (!IsValidStateId())
             return eChannelInstanceMode_Blended;
 
@@ -297,7 +272,6 @@ namespace SparkyStudios::Audio::Amplitude
 
     ChannelInstance Channel::AddInstance(const AmVector3& location) const
     {
-        AMPLITUDE_ASSERT(Valid());
         if (!IsValidStateId())
             return ChannelInstance();
 
@@ -307,7 +281,6 @@ namespace SparkyStudios::Audio::Amplitude
 
     void Channel::RemoveInstance(AmChannelInstanceID instanceId) const
     {
-        AMPLITUDE_ASSERT(Valid());
         if (!IsValidStateId())
             return;
 
@@ -316,7 +289,6 @@ namespace SparkyStudios::Audio::Amplitude
 
     void Channel::ClearInstances() const
     {
-        AMPLITUDE_ASSERT(Valid());
         if (!IsValidStateId())
             return;
 
@@ -325,7 +297,6 @@ namespace SparkyStudios::Audio::Amplitude
 
     ChannelInstance Channel::GetInstance(AmChannelInstanceID instanceId) const
     {
-        AMPLITUDE_ASSERT(Valid());
         if (!IsValidStateId())
             return ChannelInstance();
 
@@ -335,7 +306,6 @@ namespace SparkyStudios::Audio::Amplitude
 
     AmSize Channel::GetInstanceCount() const
     {
-        AMPLITUDE_ASSERT(Valid());
         if (!IsValidStateId())
             return 0;
 

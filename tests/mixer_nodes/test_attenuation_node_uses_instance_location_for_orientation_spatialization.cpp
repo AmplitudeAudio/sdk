@@ -40,7 +40,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             ListenerInternalState listenerState;
             listenerState.SetLocation({ 0.0f, 0.0f, 0.0f });
             listenerState.SetOrientation(Orientation({ 0.0f, 0.0f, -1.0f }, { 0.0f, 1.0f, 0.0f }));
-            listenerState.Update();
+            listenerState.Update(0.0);
             GetMockLayer().SetListener(InitTestListener(&listenerState));
 
             // The entity is close to the listener, while the layer is processing a separate-mode instance far from it.

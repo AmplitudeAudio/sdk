@@ -32,7 +32,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT_NOT(channel.Valid()); // switch container is entity scoped
 
             channel = amEngine->Play(200, entity);
-            amEngine->WaitUntilFrames(2); // Playing is done in the next frame
+            AdvanceFrames(2); // Playing is done in the next frame
 
             AM_EXPECT(channel.Valid());
             AM_EXPECT(channel.Playing());

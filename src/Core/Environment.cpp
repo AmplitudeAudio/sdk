@@ -19,6 +19,9 @@
 
 namespace SparkyStudios::Audio::Amplitude
 {
+    // Built at load: the audio thread reads them.
+    static const Orientation kDefaultOrientation = Orientation::Zero();
+
     Environment::Environment()
         : _state(nullptr)
     {}
@@ -44,86 +47,90 @@ namespace SparkyStudios::Audio::Amplitude
 
     void Environment::SetLocation(const AmVector3& location) const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->SetLocation(location);
     }
 
     const AmVector3& Environment::GetLocation() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetLocation();
+        return Valid() ? _state->GetLocation() : kVector3Zero;
     }
 
     void Environment::SetOrientation(const Orientation& orientation) const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->SetOrientation(orientation);
+        if (!Valid())
+            return;
+
+        _state->SetOrientation(orientation);
     }
 
     const Orientation& Environment::GetOrientation() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetOrientation();
+        return Valid() ? _state->GetOrientation() : kDefaultOrientation;
     }
 
     AmVector3 Environment::GetDirection() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetDirection();
+        return Valid() ? _state->GetDirection() : kVector3Zero;
     }
 
     AmVector3 Environment::GetUp() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetUp();
+        return Valid() ? _state->GetUp() : kVector3Zero;
     }
 
     AmReal32 Environment::GetFactor(const AmVector3& location) const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetFactor(location);
+        return Valid() ? _state->GetFactor(location) : 0.0f;
     }
 
     AmReal32 Environment::GetFactor(const Entity& entity) const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetFactor(entity);
+        return Valid() ? _state->GetFactor(entity) : 0.0f;
     }
 
     void Environment::SetEffect(AmEffectID effect) const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->SetEffect(effect);
     }
 
     void Environment::SetEffect(const std::string& effect) const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->SetEffect(effect);
     }
 
     void Environment::SetEffect(const Effect* effect) const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->SetEffect(effect);
     }
 
     const Effect* Environment::GetEffect() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetEffect();
+        return Valid() ? _state->GetEffect() : nullptr;
     }
 
     void Environment::SetZone(std::shared_ptr<Zone> zone) const
     {
-        AMPLITUDE_ASSERT(Valid());
+        if (!Valid())
+            return;
+
         _state->SetZone(zone);
     }
 
     std::shared_ptr<Zone> Environment::GetZone() const
     {
-        AMPLITUDE_ASSERT(Valid());
-        return _state->GetZone();
+        return Valid() ? _state->GetZone() : nullptr;
     }
 
     EnvironmentInternalState* Environment::GetState() const
@@ -131,9 +138,11 @@ namespace SparkyStudios::Audio::Amplitude
         return _state;
     }
 
-    void Environment::Update() const
+    void Environment::Update(AmTime deltaTime) const
     {
-        AMPLITUDE_ASSERT(Valid());
-        _state->Update();
+        if (!Valid())
+            return;
+
+        _state->Update(deltaTime);
     }
 } // namespace SparkyStudios::Audio::Amplitude

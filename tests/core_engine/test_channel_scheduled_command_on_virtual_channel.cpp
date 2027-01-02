@@ -39,7 +39,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                     low.back().On(eChannelEvent_Stop, &CountStop, counter);
             }
 
-            amEngine->WaitUntilFrames(2);
+            EngineTestCase::AdvanceFrames(2);
 
             scheduled = amEngine->GetAudioClock() + amEngine->GetAudioClockRate() / 2;
             if (target == eChannelPlaybackState_Stopped)
@@ -81,7 +81,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(low.back().GetState()->Stopped());
             AM_EXPECT(amEngine->GetAudioClock() < scheduled + amEngine->GetAudioClockRate() / 2);
 
-            amEngine->WaitUntilFrames(10);
+            AdvanceFrames(10);
             AM_EXPECT_EQ(1, counter->stopped.load());
 
             for (auto& channel : low)
@@ -113,7 +113,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                     return amEngine->GetAudioClock() > scheduled;
                 },
                 kMaxMixedWaitFrames));
-            amEngine->WaitUntilFrames(10);
+            AdvanceFrames(10);
 
             ChannelInternalState* state = low.back().GetState();
             AM_EXPECT(state->IsAlive());
@@ -127,7 +127,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 {
                     return counter->stopped.load() > 0;
                 }));
-            amEngine->WaitUntilFrames(10);
+            AdvanceFrames(10);
             AM_EXPECT_EQ(1, counter->stopped.load());
 
             for (auto& channel : low)

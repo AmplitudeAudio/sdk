@@ -30,23 +30,6 @@ namespace SparkyStudios::Audio::Amplitude::Tests
     class MiniAudioEngineTestCase : public TestCase
     {
     public:
-        static void RunAudioThread(AmVoidPtr listener)
-        {
-            const auto* self = static_cast<MiniAudioEngineTestCase*>(listener);
-
-            amLogDebug("MiniAudio Test Thread started");
-
-            while (self->IsRunning())
-            {
-                if (amEngine->IsInitialized() && !amEngine->IsStopping())
-                    amEngine->AdvanceFrame(kMiniAudioFrameDelta);
-
-                Thread::Sleep(static_cast<AmInt32>(kMiniAudioFrameDelta));
-            }
-
-            amLogDebug("MiniAudio Test Thread ended");
-        }
-
         void SetUp() override
         {
             MemoryManager::Initialize();
@@ -70,10 +53,10 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
             Driver::SetDefault("miniaudio");
 
-            _running = true;
-            _threadHandle = Thread::CreateThread(RunAudioThread, this);
-
-            amEngine->Initialize(AM_OS_STRING("tests.config.amconfig"));
+            const bool initialized = amEngine->Initialize(AM_OS_STRING("tests.miniaudio.config.amconfig"));
+            AM_EXPECT(initialized);
+            if (!initialized)
+                return;
 
             amEngine->EnsureSoundBankLoaded(AM_OS_STRING("tests.init.ambank"));
 
@@ -102,19 +85,19 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             MemoryManager::Deinitialize();
         }
 
-        [[nodiscard]] AM_INLINE bool IsRunning() const
+    protected:
+        /// Runs @p count engine frames, at the pace of a game.
+        static void AdvanceFrames(AmUInt64 count)
         {
-            return _running;
+            for (AmUInt64 frame = 0; frame < count; ++frame)
+            {
+                amEngine->AdvanceFrame(kMiniAudioFrameDelta);
+                Thread::Sleep(static_cast<AmInt32>(kMiniAudioFrameDelta));
+            }
         }
 
-    protected:
         bool Deinitialize()
         {
-            _running = false;
-
-            if (_threadHandle)
-                Thread::Wait(_threadHandle);
-
             bool success = true;
             if (amEngine->IsInitialized())
             {
@@ -129,9 +112,5 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         }
 
         std::shared_ptr<FileSystem> _fileSystem = nullptr;
-
-    private:
-        AmThreadHandle _threadHandle = nullptr;
-        bool _running = false;
     };
 } // namespace SparkyStudios::Audio::Amplitude::Tests

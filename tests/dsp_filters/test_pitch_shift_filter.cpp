@@ -23,6 +23,9 @@ using namespace SparkyStudios::Audio::Amplitude;
 
 namespace
 {
+    /// How late the output is, dry part included.
+    constexpr AmUInt64 kLatency = 1024;
+
     // Estimates the dominant frequency of a mono buffer segment with an FFT
     // peak search over the [minFrequency, maxFrequency] band.
     AmReal32 EstimateDominantFrequencyInBand(
@@ -68,15 +71,12 @@ namespace SparkyStudios::Audio::Amplitude::Tests
     public:
         void Run() override
         {
-            constexpr AmUInt64 frameCount = 4096;
-            constexpr AmUInt16 channelCount = 1;
-            constexpr AmUInt32 sampleRate = 48000;
-            constexpr AmReal32 inputFrequency = 440.0f;
+            constexpr AmUInt64 kFrames = 16384;
+            constexpr AmUInt64 kSettled = 4096;
+            constexpr AmUInt64 kWindow = 8192;
+            constexpr AmUInt32 kSampleRate = 48000;
+            constexpr AmReal32 kInputFrequency = 440.0f;
             constexpr AmReal32 shiftSemitones = 7.0f;
-            constexpr AmReal32 shiftRatio = 1.4983071f; // 2^(7/12)
-            constexpr AmReal32 shiftedFrequency = inputFrequency * shiftRatio; // 659.26 Hz
-            constexpr AmUInt64 analysisWindow = 2048;
-            constexpr AmReal32 binResolution = 23.44f; // sampleRate / analysisWindow
 
             auto filter = amshared(PitchShiftFilter);
 
@@ -107,31 +107,28 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             // to the parent filter.
             AM_EXPECT(instance->GetParameter(PitchShiftFilter::ATTRIBUTE_SHIFT) == shiftSemitones);
 
-            AudioBuffer input(frameCount, channelCount);
-            AudioBuffer output(frameCount, channelCount);
+            // The loudest partial is the sine at its new frequency, as loud as before.
+            for (const AmReal32 semitones : { -24.0f, -12.0f, -5.0f, -1.0f, 1.0f, 7.0f, 12.0f, 24.0f })
+            {
+                AM_EXPECT(filter->Initialize(semitones) == eErrorCode_Success);
+                const auto shifter = filter->CreateInstance();
 
-            GenerateSineWaveAtFrequency(input, sampleRate, inputFrequency, 0.5f);
+                AudioBuffer input(kFrames, 1);
+                AudioBuffer output(kFrames, 1);
+                GenerateSineWaveAtFrequency(input, kSampleRate, kInputFrequency, 0.5f);
+                shifter->Process(input, output, kFrames, kSampleRate);
 
-            instance->Process(input, output, frameCount, sampleRate);
+                const AmReal32 expected = kInputFrequency * std::pow(2.0f, semitones / 12.0f);
+                const AmReal32 peak = EstimateDominantFrequencyInBand(output, kSettled, kWindow, kSampleRate, 0.0f, 24000.0f);
+                AM_EXPECT(std::abs(peak - expected) <= static_cast<AmReal32>(kSampleRate) / static_cast<AmReal32>(kWindow));
 
-            // Output signature, past the 256-sample priming latency. The
-            // dominant peak of the sideband complex sits at the shifted target
-            // minus the 375 Hz hop rate: bin 12 = 281.25 Hz in the simulation
-            // (magnitude 170.6, clearly dominant). Pin within one analysis bin.
-            const AmReal32 outputPeak = EstimateDominantFrequencyInBand(output, 512, analysisWindow, sampleRate, 0.0f, 24000.0f);
-            AM_EXPECT(std::abs(outputPeak - 281.25f) <= binResolution);
+                AmReal32 energy = 0.0f;
+                for (AmUInt64 i = kSettled; i < kFrames; ++i)
+                    energy += output[0][i] * output[0][i];
 
-            // The shifted partial itself: the simulation's strongest peak in
-            // the 500-900 Hz band is bin 28 = 656.25 Hz (magnitude 88.6).
-            // Asserting it lands within 25 Hz of the 659.26 Hz target proves
-            // the 7-semitone parameter drove the shift (identity leaves no
-            // energy in the band; 5 semitones would peak near 587 Hz, 12
-            // semitones near 880 Hz).
-            const AmReal32 shiftedPartial = EstimateDominantFrequencyInBand(output, 512, analysisWindow, sampleRate, 500.0f, 900.0f);
-            AM_EXPECT(std::abs(shiftedPartial - shiftedFrequency) <= 25.0f);
-
-            // Clearly not identity.
-            AM_EXPECT(std::abs(outputPeak - inputFrequency) > 100.0f);
+                const AmReal32 rms = std::sqrt(energy / static_cast<AmReal32>(kFrames - kSettled));
+                AM_EXPECT(std::abs(rms / (0.5f * std::sqrt(0.5f)) - 1.0f) < 0.1f);
+            }
         }
     };
 
@@ -160,13 +157,104 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
             instance->Process(input, output, frameCount, sampleRate);
 
-            // A zero shift is a pure analysis/synthesis round trip: past the
-            // 256-sample latency, reconstruction must be near-perfect (the
-            // simulation measures a 1.3e-13 max error).
-            for (AmUInt64 i = 256; i < frameCount; ++i)
-                AM_EXPECT(std::abs(output[0][i] - input[0][i - 256]) < 0.02f);
+            // Nothing moves: only the latency remains.
+            for (AmUInt64 i = kLatency; i < frameCount; ++i)
+                AM_EXPECT(std::abs(output[0][i] - input[0][i - kLatency]) < 1e-3f);
         }
     };
 
     AM_REGISTER_TEST(dsp_filters, pitch_shift_filter_with_zero_shift_is_identity);
+
+    AM_TEST_CASE(DSPTestCase, dsp_filters, pitch_shift_filter_does_not_depend_on_the_layout)
+    {
+    public:
+        void Run() override
+        {
+            constexpr AmUInt64 kFrames = 8192;
+            constexpr AmUInt32 kSampleRate = 48000;
+
+            const auto filter = amshared(PitchShiftFilter);
+            AM_EXPECT(filter->Initialize(4.0f) == eErrorCode_Success);
+
+            AudioBuffer input(kFrames, 2);
+            GenerateMultiTone(input, kSampleRate, { 220.0f, 1330.0f }, 0.3f);
+            for (AmUInt64 i = 0; i < kFrames; ++i)
+                input[1][i] = 0.4f * std::sin(2.0f * AM_PI32 * 700.0f * static_cast<AmReal32>(i) / static_cast<AmReal32>(kSampleRate));
+
+            AudioBuffer stereo(kFrames, 2);
+            filter->CreateInstance()->Process(input, stereo, kFrames, kSampleRate);
+
+            for (AmUInt16 c = 0; c < 2; ++c)
+            {
+                // Each channel on its own, in place, in blocks unrelated to the windows of the filter.
+                constexpr AmUInt64 kBlock = 100;
+                const auto instance = filter->CreateInstance();
+                AudioBuffer block(kBlock, 1);
+                for (AmUInt64 start = 0; start + kBlock <= kFrames; start += kBlock)
+                {
+                    std::copy_n(input[c].begin() + start, kBlock, block[0].begin());
+                    instance->Process(block, block, kBlock, kSampleRate);
+                    for (AmUInt64 i = 0; i < kBlock; ++i)
+                        AM_EXPECT_EQ(block[0][i], stereo[c][start + i]);
+                }
+            }
+        }
+    };
+
+    AM_REGISTER_TEST(dsp_filters, pitch_shift_filter_does_not_depend_on_the_layout);
+
+    AM_TEST_CASE(DSPTestCase, dsp_filters, pitch_shift_filter_keeps_its_dry_part_in_time)
+    {
+    public:
+        void Run() override
+        {
+            constexpr AmUInt64 kFrames = 4096;
+
+            const auto filter = amshared(PitchShiftFilter);
+            AM_EXPECT(filter->Initialize(12.0f) == eErrorCode_Success);
+            const auto instance = filter->CreateInstance();
+            instance->SetParameter(PitchShiftFilter::ATTRIBUTE_WET, 0.0f);
+
+            AudioBuffer input(kFrames, 1);
+            AudioBuffer output(kFrames, 1);
+            GenerateImpulse(input, 1.0f, 10);
+            instance->Process(input, output, kFrames, 48000);
+
+            for (AmUInt64 i = 0; i < kFrames; ++i)
+                AM_EXPECT_EQ(output[0][i], i == 10 + kLatency ? 1.0f : 0.0f);
+        }
+    };
+
+    AM_REGISTER_TEST(dsp_filters, pitch_shift_filter_keeps_its_dry_part_in_time);
+
+    AM_TEST_CASE(DSPTestCase, dsp_filters, pitch_shift_filter_recovers_from_an_invalid_input)
+    {
+    public:
+        void Run() override
+        {
+            constexpr AmUInt64 kFrames = 16384;
+
+            const auto filter = amshared(PitchShiftFilter);
+            AM_EXPECT(filter->Initialize(12.0f) == eErrorCode_Success);
+            const auto instance = filter->CreateInstance();
+
+            AudioBuffer input(kFrames, 1);
+            AudioBuffer output(kFrames, 1);
+            GenerateSineWaveAtFrequency(input, 48000, 440.0f);
+            input[0][100] = std::numeric_limits<AmReal32>::quiet_NaN();
+            instance->Process(input, output, kFrames, 48000);
+
+            AmReal32 peak = 0.0f;
+            bool valid = true;
+            for (AmUInt64 i = kFrames / 2; i < kFrames; ++i)
+            {
+                valid = valid && std::isfinite(output[0][i]);
+                peak = std::max(peak, std::abs(output[0][i]));
+            }
+            AM_EXPECT(valid);
+            AM_EXPECT(peak > 0.5f);
+        }
+    };
+
+    AM_REGISTER_TEST(dsp_filters, pitch_shift_filter_recovers_from_an_invalid_input);
 } // namespace SparkyStudios::Audio::Amplitude::Tests

@@ -55,34 +55,42 @@ namespace SparkyStudios::Audio::Amplitude
         if (count == 0)
             return nullptr;
 
-        if (_nextIndex == count || _nextIndex == -1)
+        // Playbacks of the same collection share this position, so the next sound may be one the caller already had. One pass
+        // in each direction reaches every sound.
+        for (AmInt32 i = 0; i < 2 * count; ++i)
         {
-            switch (_config != nullptr ? _config->end_behavior() : SequenceSoundSchedulerEndBehavior_Restart)
+            if (_nextIndex == count || _nextIndex == -1)
             {
-            default:
-            case SequenceSoundSchedulerEndBehavior_Restart:
-                _nextIndex = 0;
-                _step = 1;
-                break;
-            case SequenceSoundSchedulerEndBehavior_Reverse:
-                if (_nextIndex == count)
+                switch (_config != nullptr ? _config->end_behavior() : SequenceSoundSchedulerEndBehavior_Restart)
                 {
-                    _nextIndex = count - 1;
-                    _step = -1;
-                }
-                else
-                {
+                default:
+                case SequenceSoundSchedulerEndBehavior_Restart:
                     _nextIndex = 0;
                     _step = 1;
+                    break;
+                case SequenceSoundSchedulerEndBehavior_Reverse:
+                    if (_nextIndex == count)
+                    {
+                        _nextIndex = count - 1;
+                        _step = -1;
+                    }
+                    else
+                    {
+                        _nextIndex = 0;
+                        _step = 1;
+                    }
+                    break;
                 }
-                break;
             }
+
+            Sound* sound = _sounds[_nextIndex];
+            _nextIndex = AM_CLAMP(_nextIndex + _step, -1, count);
+
+            if (sound == nullptr || !toSkip.contains(sound->GetId()))
+                return sound;
         }
 
-        Sound* sound = _sounds[_nextIndex];
-        _nextIndex = AM_CLAMP(_nextIndex + _step, -1, count);
-
-        return sound;
+        return nullptr;
     }
 
     void SequenceScheduler::Reset()

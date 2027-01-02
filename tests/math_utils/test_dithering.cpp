@@ -12,6 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <algorithm>
+#include <cstdint>
+
 #include <SparkyStudios/Audio/Amplitude/Amplitude.h>
 
 #include "PureUnitTestCase.h"
@@ -26,8 +29,24 @@ namespace SparkyStudios::Audio::Amplitude::Tests
     public:
         void Run() override
         {
-            // This is only to increase coverage, as the dithering function is a simple function that always returns a value
-            AmDitherReal32(1.0f / INT16_MIN, 1.0f / INT16_MAX);
+            constexpr AmReal32 kMin = 1.0f / INT16_MIN;
+            constexpr AmReal32 kMax = 1.0f / INT16_MAX;
+
+            AmReal32 lowest = kMax;
+            AmReal32 highest = kMin;
+            for (AmUInt32 i = 0; i < 10000; ++i)
+            {
+                const AmReal32 value = AmDitherReal32(kMin, kMax);
+                lowest = std::min(lowest, value);
+                highest = std::max(highest, value);
+            }
+
+            AM_EXPECT(lowest >= kMin);
+            AM_EXPECT(highest <= kMax);
+
+            // The values spread over the whole range.
+            AM_EXPECT(lowest < 0.9f * kMin);
+            AM_EXPECT(highest > 0.9f * kMax);
         }
     };
 

@@ -16,6 +16,7 @@
 #define _AM_IMPLEMENTATION_CORE_ENGINE_INTERNAL_STATE_H
 
 #include <atomic>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -77,7 +78,7 @@ namespace SparkyStudios::Audio::Amplitude
 
     typedef std::unordered_map<AmSwitchID, AmUniquePtr<SwitchImpl, eMemoryPoolKind_Engine>> SwitchMap;
 
-    typedef std::unordered_map<AmRtpcID, AmUniquePtr<RtpcImpl, eMemoryPoolKind_Engine>> RtpcMap;
+    typedef std::unordered_map<AmRtpcID, std::shared_ptr<RtpcImpl>> RtpcMap;
 
     typedef std::unordered_map<AmEffectID, AmUniquePtr<EffectImpl, eMemoryPoolKind_Engine>> EffectMap;
 
@@ -235,7 +236,8 @@ namespace SparkyStudios::Audio::Amplitude
         // Cache listener lookup results per frame.
         ListenerCache listenerCache;
 
-        // A map of RTPC ids to Rtpc (declared before sounds that reference them)
+        // A map of RTPC ids to Rtpc (declared before sounds that reference them). Shared with the values that follow an
+        // RTPC: it stays here, and under the control of the game, until its banks are unloaded and no value follows it.
         RtpcMap rtpc_map;
         RtpcIdMap rtpc_id_map;
 
@@ -285,6 +287,12 @@ namespace SparkyStudios::Audio::Amplitude
         PriorityList playing_channel_list;
         FreeList real_channel_free_list;
         FreeList virtual_channel_free_list;
+
+        // The events of evicted sounds, fired on the next frame.
+        std::vector<OwedChannelEvent> owed_channel_events;
+
+        // The starts of the sounds played while the engine was paused and its callback queue full, for the next frame.
+        std::vector<std::function<void(AmTime)>> delayed_starts;
 
         // The list of listeners.
         ListenerList listener_list;
@@ -389,7 +397,7 @@ namespace SparkyStudios::Audio::Amplitude
 
     // Given a playing sound, find where a new sound with the given priority should
     // be inserted into the list.
-    PriorityList::iterator FindInsertionPoint(PriorityList* list, AmReal32 priority);
+    PriorityList::iterator FindInsertionPoint(PriorityList* list, const ChannelPriority& priority);
 
     // Given a playing sound's insertion point and the current priority and free lists,
     // find or allocate a ChannelInternalState for the new sound.
@@ -398,7 +406,12 @@ namespace SparkyStudios::Audio::Amplitude
         PriorityList* list,
         FreeList* realChannelFreeList,
         FreeList* virtualChannelFreeList,
-        bool paused);
+        bool paused,
+        std::vector<OwedChannelEvent>& owedEvents);
+
+    // Give the free real channels, then the ones of less important sounds, to the virtual channels
+    // that need one. The list must be sorted by priority.
+    void UpdateRealChannels(PriorityList* priorityList, FreeList* realFreeList, FreeList* virtualFreeList);
 
     // Given a list of listeners and a location, find which listener is closest.
     // Additionally, return the square of the distance between the closest listener

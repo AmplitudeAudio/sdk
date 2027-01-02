@@ -47,9 +47,13 @@ namespace SparkyStudios::Audio::Amplitude
         /**
          * @brief Starts a fade from the current gain. Shorter than @c kDeclickFade becomes a raised cosine of that length.
          *
+         * @param[in] target The gain to reach.
+         * @param[in] duration The fade duration, in milliseconds.
+         * @param[in] curve The curve of this fade only, or null for the one given to @c Initialize(). It must outlive the fade.
+         *
          * @return The fade length in frames, at least 1.
          */
-        AmUInt64 FadeTo(AmReal32 target, AmTime duration);
+        AmUInt64 FadeTo(AmReal32 target, AmTime duration, FaderInstance* curve = nullptr);
 
         [[nodiscard]] AmUInt64 GetFadeLength(AmTime duration) const;
 
@@ -75,6 +79,7 @@ namespace SparkyStudios::Audio::Amplitude
         AmReal64 Interpolate(AmUInt64 position);
 
         std::shared_ptr<FaderInstance> _curve;
+        FaderInstance* _fadeCurve = nullptr; ///< Curve of the current fade.
         AmUInt32 _rate = 48000;
         AmReal32 _gain = 1.0f;
         AmReal32 _from = 1.0f;

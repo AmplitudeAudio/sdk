@@ -57,6 +57,13 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 },
                 5));
 
+            // The streaming thread opens the decoder, once it is done with what it was decoding for the channel.
+            AM_EXPECT(FramesUntil(
+                []()
+                {
+                    return RecordingState::Get().GetDecoders().size() == 2;
+                }));
+
             // The attach is recorded: updates while it waits never open another decoder.
             for (AmUInt32 i = 0; i < 5; ++i)
                 Frame();

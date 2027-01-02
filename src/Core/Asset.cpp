@@ -15,6 +15,7 @@
 #include <SparkyStudios/Audio/Amplitude/Core/Asset.h>
 
 #include <Core/Asset.h>
+#include <Core/DefinitionVerifier.h>
 #include <Core/EngineInternalState.h>
 
 namespace SparkyStudios::Audio::Amplitude
@@ -35,7 +36,7 @@ namespace SparkyStudios::Audio::Amplitude
         AMPLITUDE_ASSERT(m_id == kAmInvalidObjectId);
 
         AmString source;
-        if (!LoadFile(file, &source))
+        if (!LoadFile(file, &source) || !VerifyDefinition<Definition>(source))
             return false;
 
         m_source = source;

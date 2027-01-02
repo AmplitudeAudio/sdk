@@ -17,6 +17,7 @@
 #ifndef _AM_CORE_THREAD_H
 #define _AM_CORE_THREAD_H
 
+#include <atomic>
 #include <condition_variable>
 
 #include <SparkyStudios/Audio/Amplitude/Core/Common.h>
@@ -105,8 +106,8 @@ namespace SparkyStudios::Audio::Amplitude
          * Prefer signalling the thread to stop and calling @ref Wait. Only use this when the thread
          * cannot be given a way to stop, for example because its function is not under your control.
          *
-         * @warning A thread killed before it returns does not release the bookkeeping allocated for
-         * it, which is retained by the IO memory pool rather than reclaimed.
+         * @warning On Windows and Android, a thread killed before it returns does not release the
+         * bookkeeping allocated for it, which is retained by the IO memory pool rather than reclaimed.
          *
          * @param[in] thread The handle of the thread to terminate. Set to @c nullptr on return.
          *
@@ -184,6 +185,9 @@ namespace SparkyStudios::Audio::Amplitude
          * allowing asynchronous execution via an AwaitableWork function and synchronous waiting
          * for task completion using the Await methods.
          *
+         * A task is meant to be added to a pool once: after its first execution, the Await methods
+         * no longer wait.
+         *
          * @ingroup core
          */
         class AM_API_PUBLIC AwaitablePoolTask : public PoolTask
@@ -211,6 +215,8 @@ namespace SparkyStudios::Audio::Amplitude
 
             /**
              * @brief Makes the calling thread wait for this task to finish.
+             *
+             * Returns at once when the task has already been executed.
              */
             void Await();
 
@@ -218,12 +224,15 @@ namespace SparkyStudios::Audio::Amplitude
              * @brief Makes the calling thread wait for this task to finish.
              *
              * @param[in] duration The maximum amount of time to wait in milliseconds.
+             *
+             * @return @c true if the task has been executed, @c false if the duration elapsed first.
              */
             bool Await(AmUInt64 duration);
 
         private:
             std::condition_variable _condition;
             std::mutex _mutex;
+            bool _done; // whether the task has been executed, guarded by the mutex
         };
 
         /**
@@ -309,9 +318,9 @@ namespace SparkyStudios::Audio::Amplitude
             AmThreadHandle* _thread; // array of thread handles
             std::mutex _workMutex; // mutex to protect task array/max task
             std::shared_ptr<PoolTask> _taskArray[AM_MAX_THREAD_POOL_TASKS]{}; // pointers to tasks
-            AmInt32 _taskCount; // number of pending tasks
+            std::atomic<AmInt32> _taskCount; // number of pending tasks
             AmInt32 _robin; // cyclic counter, used to pick jobs for threads
-            volatile bool _running; // running flag, used to flag threads to Stop
+            std::atomic<bool> _running; // running flag, used to flag threads to Stop
         };
     } // namespace Thread
 } // namespace SparkyStudios::Audio::Amplitude

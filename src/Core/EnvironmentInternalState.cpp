@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <atomic>
+
 #include <SparkyStudios/Audio/Amplitude/Amplitude.h>
 
 #include <Core/Engine.h>
@@ -19,6 +21,11 @@
 
 namespace SparkyStudios::Audio::Amplitude
 {
+    // An environment is placed by its zone: until it has one, it is nowhere and has no effect.
+    static const Orientation kDefaultOrientation = Orientation::Zero();
+
+    static std::atomic<AmUInt64> gLastEffectVersion{ 0 };
+
     EnvironmentInternalState::EnvironmentInternalState()
         : _id(kAmInvalidObjectId)
         , _zone(nullptr)
@@ -30,7 +37,7 @@ namespace SparkyStudios::Audio::Amplitude
     {
         _id = kAmInvalidObjectId;
         _zone.reset();
-        _effect = nullptr;
+        SetEffect(static_cast<const Effect*>(nullptr));
 
         // Not rewound: entities cache the factors they computed against a version.
         IncrementVersion();
@@ -48,39 +55,45 @@ namespace SparkyStudios::Audio::Amplitude
 
     void EnvironmentInternalState::SetLocation(const AmVector3& location)
     {
+        if (_zone == nullptr)
+            return;
+
         _zone->SetLocation(location);
         IncrementVersion();
     }
 
     const AmVector3& EnvironmentInternalState::GetLocation() const
     {
-        return _zone->GetLocation();
+        return _zone != nullptr ? _zone->GetLocation() : kVector3Zero;
     }
 
     void EnvironmentInternalState::SetOrientation(const Orientation& orientation)
     {
+        if (_zone == nullptr)
+            return;
+
         _zone->SetOrientation(orientation);
         IncrementVersion();
     }
 
-    const Orientation& EnvironmentInternalState::GetOrientation()
+    const Orientation& EnvironmentInternalState::GetOrientation() const
     {
-        return _zone->GetOrientation();
+        return _zone != nullptr ? _zone->GetOrientation() : kDefaultOrientation;
     }
 
     AmVector3 EnvironmentInternalState::GetDirection() const
     {
-        return _zone->GetDirection();
+        return GetOrientation().GetForward();
     }
 
     AmVector3 EnvironmentInternalState::GetUp() const
     {
-        return _zone->GetUp();
+        return GetOrientation().GetUp();
     }
 
     AmReal32 EnvironmentInternalState::GetFactor(const AmVector3& location) const
     {
-        if (amEngine->IsGameTrackingEnvironmentAmounts())
+        if (_zone == nullptr || amEngine->IsGameTrackingEnvironmentAmounts())
             return 0.0f;
 
         return _zone->GetFactor(location);
@@ -93,17 +106,21 @@ namespace SparkyStudios::Audio::Amplitude
 
     void EnvironmentInternalState::SetEffect(AmEffectID effect)
     {
-        _effect = amEngine->GetEffectHandle(effect);
+        SetEffect(amEngine->GetEffectHandle(effect));
     }
 
     void EnvironmentInternalState::SetEffect(const AmString& effect)
     {
-        _effect = amEngine->GetEffectHandle(effect);
+        SetEffect(amEngine->GetEffectHandle(effect));
     }
 
     void EnvironmentInternalState::SetEffect(const Effect* effect)
     {
+        if (_effect == effect)
+            return;
+
         _effect = effect;
+        _effectVersion = gLastEffectVersion.fetch_add(1, std::memory_order_relaxed) + 1;
     }
 
     const Effect* EnvironmentInternalState::GetEffect() const
@@ -120,7 +137,7 @@ namespace SparkyStudios::Audio::Amplitude
     {
         _zone = zone;
         IncrementVersion();
-        Update();
+        Update(0.0);
     }
 
     std::shared_ptr<Zone> EnvironmentInternalState::GetZone()
@@ -128,6 +145,6 @@ namespace SparkyStudios::Audio::Amplitude
         return _zone;
     }
 
-    void EnvironmentInternalState::Update()
+    void EnvironmentInternalState::Update([[maybe_unused]] AmTime deltaTime)
     {}
 } // namespace SparkyStudios::Audio::Amplitude

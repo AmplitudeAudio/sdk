@@ -16,6 +16,8 @@
 #include <SparkyStudios/Audio/Amplitude/IO/PackageFileSystem.h>
 #include <SparkyStudios/Audio/Amplitude/IO/PackageItemFile.h>
 
+#include <Utils/OsString.h>
+
 #include <algorithm>
 
 namespace SparkyStudios::Audio::Amplitude
@@ -419,7 +421,7 @@ namespace SparkyStudios::Audio::Amplitude
 
         pFileSystem->_itemIndices.reserve(pFileSystem->_header.m_Items.size());
         for (AmSize i = 0; i < pFileSystem->_header.m_Items.size(); ++i)
-            pFileSystem->_itemIndices[AM_STRING_TO_OS_STRING(pFileSystem->_header.m_Items[i].m_Name)] = i;
+            pFileSystem->_itemIndices[ToOsString(pFileSystem->_header.m_Items[i].m_Name)] = i;
 
         pFileSystem->_headerSize = pFileSystem->_packageFile->Position();
         pFileSystem->_valid.store(true, std::memory_order_release);

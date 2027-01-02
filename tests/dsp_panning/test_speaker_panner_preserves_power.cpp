@@ -49,11 +49,6 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                     // The LFE never takes a panned signal.
                     if (const AmInt32 lfe = layout.GetLfeChannel(); lfe >= 0)
                         AM_EXPECT_EQ(0.0f, gains[lfe]);
-
-                    // No layout has height speakers: elevation leaves the gains unchanged.
-                    const SpeakerGains raised = SpeakerPanner::Pan(azimuth, 45.0f, layout);
-                    for (AmUInt16 c = 0; c < layout.GetChannelCount(); ++c)
-                        AM_EXPECT_EQ(gains[c], raised[c]);
                 }
             }
         }

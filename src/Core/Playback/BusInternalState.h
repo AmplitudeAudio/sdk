@@ -144,6 +144,17 @@ namespace SparkyStudios::Audio::Amplitude
         AM_INLINE void ResetDuckGain()
         {
             _duckGain = 1.0f;
+            _duckCut = 1.0f;
+            _duckBoost = 1.0f;
+        }
+
+        // Adds the gain of one of the buses that duck this one. The lowest reduction and the highest boost apply, so that
+        // the result does not jump when another bus takes the lead.
+        AM_INLINE void ApplyDuckGain(AmReal32 gain)
+        {
+            _duckCut = AM_MIN(_duckCut, gain);
+            _duckBoost = AM_MAX(_duckBoost, gain);
+            _duckGain = _duckCut * _duckBoost;
         }
 
         // Return the vector of child buses.
@@ -209,6 +220,10 @@ namespace SparkyStudios::Audio::Amplitude
         // The current _duckGain of this bus to be applied to all buses in
         // _duckBuses.
         AmReal32 _duckGain;
+
+        // The lowest and highest gains given to ApplyDuckGain() this frame, on each side of 1.
+        AmReal32 _duckCut = 1.0f;
+        AmReal32 _duckBoost = 1.0f;
 
         // The final gain to be applied to all sounds on this bus.
         AmReal32 _gain;

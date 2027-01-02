@@ -32,7 +32,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         {
             SoundHandle sound = amEngine->GetSoundHandle("test_sound_01");
             Channel channel = amEngine->Play(sound);
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
             AM_EXPECT(channel.Valid());
 
             ChannelInternalState* state = channel.GetState();

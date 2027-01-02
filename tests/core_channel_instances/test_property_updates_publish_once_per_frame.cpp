@@ -59,7 +59,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             SoundHandle test_sound_01 = amEngine->GetSoundHandle("test_sound_01");
 
             Channel channel = amEngine->Play(test_sound_01);
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
             AM_EXPECT(channel.Valid());
 
             channel.EnableInstancing(eChannelInstanceMode_Blended);
@@ -85,7 +85,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(published <= 2);
 
             // The final values still reach the snapshot once the frame flushes it.
-            amEngine->WaitUntilFrames(3);
+            AdvanceFrames(3);
             AM_EXPECT(PublishedMatches(channel, instances, 100.0f, 0.25f));
         }
     };
@@ -98,7 +98,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             SoundHandle test_sound_01 = amEngine->GetSoundHandle("test_sound_01");
 
             Channel channel = amEngine->Play(test_sound_01);
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
             AM_EXPECT(channel.Valid());
 
             channel.EnableInstancing(eChannelInstanceMode_Blended);
@@ -108,12 +108,12 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(instances[0].Valid());
 
             channel.Pause();
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
 
             instances[0].SetLocation({ 42.0f, 0.0f, 0.0f });
             instances[0].SetWeight(0.5f);
 
-            amEngine->WaitUntilFrames(3);
+            AdvanceFrames(3);
             AM_EXPECT(PublishedMatches(channel, instances, 42.0f, 0.5f));
         }
     };

@@ -78,6 +78,13 @@ namespace SparkyStudios::Audio::Amplitude
         [[nodiscard]] bool HasEnded(AmUInt64 clock) const;
 
         /**
+         * @brief Gets the first audio-clock frame at which HasEnded() is true, or kUnbounded if it never is.
+         *
+         * A cursor anchored at or past its end has ended on any clock, so this returns 0.
+         */
+        [[nodiscard]] AmUInt64 EndClock() const;
+
+        /**
          * @brief Gets how many full passes of the region remain at audio-clock frame @p clock, counting a partial
          * one still in progress; 0 when the cursor loops forever or is not looping at all.
          */

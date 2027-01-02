@@ -39,7 +39,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(listener.Valid());
 
             Channel channel = amEngine->Play(9992);
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
             AM_EXPECT(channel.Valid());
 
             // Paused: keeps the voice (and its attachment to the listener) alive for the rest of the test.

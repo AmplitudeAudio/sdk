@@ -36,3 +36,14 @@ ma_format ma_format_from_amplitude(SparkyStudios::Audio::Amplitude::PlaybackOutp
         return ma_format_f32;
     }
 }
+
+ma_result ma_device_resume_after_interruption(ma_device* pDevice)
+{
+#if defined(MA_APPLE_MOBILE)
+    // The interruption also deactivated the audio session, and the device cannot start without it.
+    if (![[AVAudioSession sharedInstance] setActive:YES error:nil])
+        return MA_FAILED_TO_START_BACKEND_DEVICE;
+#endif
+
+    return ma_device_start(pDevice);
+}

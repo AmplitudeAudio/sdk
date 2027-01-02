@@ -17,6 +17,8 @@
 #ifndef _AM_SOUND_RTPC_H
 #define _AM_SOUND_RTPC_H
 
+#include <memory>
+
 #include <SparkyStudios/Audio/Amplitude/Core/Common.h>
 
 #include <SparkyStudios/Audio/Amplitude/Core/Asset.h>
@@ -37,7 +39,9 @@ namespace SparkyStudios::Audio::Amplitude
      *
      * @ingroup assets
      */
-    class AM_API_PUBLIC Rtpc : public Asset<AmRtpcID>
+    class AM_API_PUBLIC Rtpc
+        : public Asset<AmRtpcID>
+        , public std::enable_shared_from_this<Rtpc>
     {
     public:
         /**
@@ -98,6 +102,8 @@ namespace SparkyStudios::Audio::Amplitude
      * curve is used here as a function that takes the current RTPC value and returns the
      * actual property value.
      *
+     * @warning A value linked to an RTPC keeps it alive, and must be destroyed before the engine is.
+     *
      * @ingroup engine
      */
     struct AM_API_PUBLIC RtpcValue
@@ -143,6 +149,8 @@ namespace SparkyStudios::Audio::Amplitude
         /**
          * @brief Creates an RTPC value with a curve and an RTPC object.
          *
+         * An RTPC of the engine lives as long as a value is linked to it, even when its sound bank is unloaded.
+         *
          * @param[in] rtpc The RTPC to link to.
          * @param[in] curve The curve to use.
          */
@@ -176,7 +184,7 @@ namespace SparkyStudios::Audio::Amplitude
         AmInt8 _valueKind;
         AmReal32 _value;
         std::shared_ptr<Curve> _curve;
-        const Rtpc* _rtpc;
+        std::shared_ptr<const Rtpc> _rtpc;
 
         bool _initialized;
     };

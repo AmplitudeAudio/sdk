@@ -112,6 +112,9 @@ table SwitchContainerDefinition {
 
   /// The tags of this switch container, used to match it with sound selectors.
   tags:[string];
+
+  /// Written by the compiler. Do not set it in the source of the asset.
+  header:DataHeader;
 }
 
 root_type SwitchContainerDefinition;

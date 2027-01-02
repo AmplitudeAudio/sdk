@@ -44,6 +44,9 @@ namespace SparkyStudios::Audio::Amplitude
 
         /**
          * @brief The event source.
+         *
+         * It is @c nullptr when the channel does not belong to the sound of this event anymore: another sound took it, or
+         * the sound bank was unloaded.
          */
         ChannelInternalState* m_source;
 

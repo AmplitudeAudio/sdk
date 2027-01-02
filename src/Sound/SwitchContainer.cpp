@@ -76,7 +76,10 @@ namespace SparkyStudios::Audio::Amplitude
 
     const std::vector<SwitchContainerItem>& SwitchContainerImpl::GetSoundObjects(AmObjectID stateId) const
     {
-        return _sounds.at(stateId);
+        static const std::vector<SwitchContainerItem> kNothing;
+
+        const auto it = _sounds.find(stateId);
+        return it != _sounds.end() ? it->second : kNothing;
     }
 
     bool SwitchContainerImpl::LoadDefinition(const SwitchContainerDefinition* definition, std::shared_ptr<EngineInternalState> state)

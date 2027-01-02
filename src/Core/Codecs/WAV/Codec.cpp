@@ -60,6 +60,43 @@ namespace SparkyStudios::Audio::Amplitude
         return file->Write(static_cast<AmConstUInt8Buffer>(pData), bytesToWrite);
     }
 
+    /// Reads the format tag of a RIFF WAVE file. Other chunks (bext, JUNK, LIST...) may come before the "fmt " one.
+    static bool FindFormatTag(File& file, AmUInt16& formatTag)
+    {
+        constexpr AmUInt32 kMaxChunks = 256;
+
+        AmUInt8 riff[12] = {};
+        if (file.Read(riff, sizeof(riff)) != sizeof(riff) || std::memcmp(riff, "RIFF", 4) != 0 || std::memcmp(riff + 8, "WAVE", 4) != 0)
+            return false;
+
+        AmUInt64 offset = sizeof(riff);
+        for (AmUInt32 i = 0; i < kMaxChunks; ++i)
+        {
+            // Chunk tag (4) + chunk size (4) + format tag (2)
+            AmUInt8 chunk[10] = {};
+            if (file.Read(chunk, sizeof(chunk)) != sizeof(chunk))
+                return false;
+
+            if (std::memcmp(chunk, "fmt ", 4) == 0)
+            {
+                formatTag = static_cast<AmUInt16>(chunk[8] | (chunk[9] << 8));
+                return true;
+            }
+
+            const AmUInt32 size = static_cast<AmUInt32>(chunk[4]) | (static_cast<AmUInt32>(chunk[5]) << 8) |
+                (static_cast<AmUInt32>(chunk[6]) << 16) | (static_cast<AmUInt32>(chunk[7]) << 24);
+
+            // Chunks are padded to an even size.
+            offset += 8 + static_cast<AmUInt64>(size) + (size & 1U);
+            if (offset >= file.Length())
+                return false;
+
+            file.Seek(static_cast<AmInt64>(offset), eFileSeekOrigin_Start);
+        }
+
+        return false;
+    }
+
     WAVCodec::WAVCodec()
         : Codec("wav")
         , m_allocationCallbacks()
@@ -260,27 +297,12 @@ namespace SparkyStudios::Audio::Amplitude
         const auto pos = file->Position();
         file->Seek(0, eFileSeekOrigin_Start);
 
-        // Read RIFF header (12) + fmt chunk tag (4) + fmt chunk size (4) + format tag (2) = 22 bytes
-        AmUInt8 header[22] = {};
-        const bool hasEnoughData = file->Read(header, sizeof(header)) == sizeof(header);
+        AmUInt16 formatTag = 0;
+        const bool found = FindFormatTag(*file, formatTag);
 
         file->Seek(static_cast<AmInt64>(pos), eFileSeekOrigin_Start);
 
-        if (!hasEnoughData)
-            return false;
-
-        // Verify RIFF WAVE container
-        if (std::memcmp(header, "RIFF", 4) != 0 || std::memcmp(header + 8, "WAVE", 4) != 0)
-            return false;
-
-        // Verify "fmt " sub-chunk follows the RIFF header
-        if (std::memcmp(header + 12, "fmt ", 4) != 0)
-            return false;
-
-        // Read the format tag (little-endian uint16 at offset 20)
-        const auto formatTag = static_cast<AmUInt16>(header[20] | (header[21] << 8));
-
         // Accept standard WAV formats; reject IMA/DVI ADPCM (0x11) which is handled by the AMS codec
-        return formatTag != DR_WAVE_FORMAT_DVI_ADPCM;
+        return found && formatTag != DR_WAVE_FORMAT_DVI_ADPCM;
     }
 } // namespace SparkyStudios::Audio::Amplitude

@@ -33,7 +33,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 scenario, amEngine->GetSoundHandle("test_sound_06"),
                 [](AmUInt64 frames)
                 {
-                    amEngine->WaitUntilFrames(frames);
+                    AdvanceFrames(frames);
                 });
 
             AM_EXPECT(ready);
@@ -49,7 +49,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                     return scenario.stolenCounter->stopped.load() > 0;
                 }));
 
-            amEngine->WaitUntilFrames(10);
+            AdvanceFrames(10);
             AM_EXPECT_EQ(1, scenario.stolenCounter->stopped.load());
         }
     };

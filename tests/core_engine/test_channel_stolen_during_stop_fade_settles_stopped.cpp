@@ -42,7 +42,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 low.back().On(eChannelEvent_Stop, &CountStop, counters.back());
             }
 
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
 
             // The last one played is the lowest in the priority list: the one a louder sound takes a channel from.
             Channel& fading = low.back();
@@ -66,7 +66,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 {
                     return counter.stopped.load() > 0;
                 }));
-            amEngine->WaitUntilFrames(20);
+            AdvanceFrames(20);
             AM_EXPECT_EQ(1, counter.stopped.load());
 
             for (auto& channel : low)

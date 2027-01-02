@@ -70,7 +70,7 @@ namespace SparkyStudios::Audio::Amplitude
     /**
      * @brief A function the engine calls once per frame, at the stage it was registered for.
      *
-     * @param[in] delta The time elapsed since the last frame, in seconds.
+     * @param[in] delta The time elapsed since the last frame, in milliseconds.
      * @param[in] cookie The value given when the callback was registered.
      *
      * @ingroup engine

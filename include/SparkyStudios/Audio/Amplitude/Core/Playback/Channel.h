@@ -81,11 +81,14 @@ namespace SparkyStudios::Audio::Amplitude
     {
         /**
          * @brief The playback of the channel has started.
+         *
+         * Fires once per play, when the sound starts, even without a real channel (out of range, for example), and not again
+         * when it gets one. A channel stopped before its sound starts never fires it.
          */
         eChannelEvent_Begin = 0,
 
         /**
-         * @brief The playback of the channel has ended.
+         * @brief The playback of the channel has ended. Fires even while the sound has no real channel.
          */
         eChannelEvent_End = 1,
 
@@ -106,6 +109,8 @@ namespace SparkyStudios::Audio::Amplitude
 
         /**
          * @brief The playback of the channel has looped.
+         *
+         * Does not fire while the sound has no real channel.
          */
         eChannelEvent_Loop = 5
     };
@@ -146,6 +151,9 @@ namespace SparkyStudios::Audio::Amplitude
 
         /**
          * @brief Checks whether this channel has been initialized.
+         *
+         * Calling the other methods of a channel that is not valid is safe: setters do nothing, and getters return
+         * default values.
          *
          * @return @c true if this channel has been initialized, @c false otherwise.
          */
@@ -230,6 +238,9 @@ namespace SparkyStudios::Audio::Amplitude
         /**
          * @brief Sets this channel's playback position.
          *
+         * This also works while the channel has no real channel: it resumes from there. A channel that plays several sounds at
+         * once, or uses @c eChannelInstanceMode_Separate, has no single position to set.
+         *
          * @param[in] position The playback position in milliseconds.
          *
          * @return @c true if the playback position was set, @c false otherwise.
@@ -238,6 +249,9 @@ namespace SparkyStudios::Audio::Amplitude
 
         /**
          * @brief Sets this channel's playback position at an exact frame of the audio clock.
+         *
+         * The channel plays on from its old position until then, even if it gets or loses its real channel meanwhile.
+         * A channel without a real channel only remembers one scheduled seek: a new one replaces it.
          *
          * @param[in] position The playback position in milliseconds.
          * @param[in] clock The frame, on @c Engine::GetAudioClock(), at which the seek lands.
@@ -260,6 +274,9 @@ namespace SparkyStudios::Audio::Amplitude
 
         /**
          * @brief Gets this channel's current playback position.
+         *
+         * A channel without a real channel, because its sound is out of range for example, keeps advancing. The position is 0
+         * for a channel that plays several sounds at once, or uses @c eChannelInstanceMode_Separate.
          *
          * @return The current playback position in milliseconds.
          */

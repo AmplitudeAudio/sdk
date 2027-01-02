@@ -35,7 +35,8 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             environment.SetZone(zone);
 
             // Test setting effect by handle
-            auto* effect = amEngine->GetEffectHandle("equalizer");
+            auto* effect = amEngine->GetEffectHandle("lpf");
+            AM_EXPECT(effect != nullptr);
             environment.SetEffect(effect);
 
             // Verify it returns the new effect

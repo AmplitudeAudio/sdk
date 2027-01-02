@@ -17,6 +17,9 @@
 #ifndef _AM_IMPLEMENTATION_SOUND_EFFECT_H
 #define _AM_IMPLEMENTATION_SOUND_EFFECT_H
 
+#include <atomic>
+#include <vector>
+
 #include <SparkyStudios/Audio/Amplitude/DSP/Filter.h>
 #include <SparkyStudios/Audio/Amplitude/Sound/Effect.h>
 #include <SparkyStudios/Audio/Amplitude/Sound/Rtpc.h>
@@ -27,7 +30,7 @@
 
 namespace SparkyStudios::Audio::Amplitude
 {
-    class EffectInstance;
+    class EffectInstanceImpl;
 
     class EffectImpl final
         : public Effect
@@ -70,7 +73,7 @@ namespace SparkyStudios::Audio::Amplitude
         /**
          * @copydoc Effect::Update
          */
-        void Update() override;
+        void Update(AmTime deltaTime) override;
 
         /**
          * @copydoc AssetImpl::LoadDefinition
@@ -83,7 +86,7 @@ namespace SparkyStudios::Audio::Amplitude
         [[nodiscard]] const EffectDefinition* GetDefinition() const override;
 
     private:
-        mutable std::vector<std::shared_ptr<EffectInstance>> _instances;
+        mutable std::vector<std::weak_ptr<EffectInstanceImpl>> _instances;
         std::vector<RtpcValue> _parameters;
         std::shared_ptr<Filter> _filter;
     };
@@ -110,9 +113,21 @@ namespace SparkyStudios::Audio::Amplitude
          */
         [[nodiscard]] std::shared_ptr<FilterInstance> GetFilter() const override;
 
+        /**
+         * @copydoc EffectInstance::ApplyParameters
+         */
+        void ApplyParameters() override;
+
+        /**
+         * @brief Hands new parameter values over to the thread that processes audio (game thread).
+         */
+        void PostParameters(const std::vector<RtpcValue>& parameters);
+
     private:
-        const EffectImpl* _parent;
         std::shared_ptr<FilterInstance> _filterInstance;
+
+        std::vector<std::atomic<AmReal32>> _postedParameters; // Written by the game thread.
+        std::vector<AmReal32> _appliedParameters; // What the filter was last given from the posted ones.
     };
 } // namespace SparkyStudios::Audio::Amplitude
 

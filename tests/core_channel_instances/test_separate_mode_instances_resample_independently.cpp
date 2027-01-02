@@ -58,7 +58,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         {
             SoundHandle sound = amEngine->GetSoundHandle("test_sound_07");
             Channel channel = amEngine->Play(sound);
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
             AM_EXPECT(channel.Valid());
             if (!channel.Valid())
                 return;
@@ -123,7 +123,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             drain();
 
             // The drain happens in the frame that follows. Wait for it, so both cursors are read once it is complete.
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
 
             const AmUInt64 cursorA = a.GetState()->GetCursor();
             const AmUInt64 cursorB = b.GetState()->GetCursor();

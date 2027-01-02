@@ -17,6 +17,8 @@
 #ifndef _AM_IMPLEMENTATION_CORE_ROOM_INTERNAL_STATE_H
 #define _AM_IMPLEMENTATION_CORE_ROOM_INTERNAL_STATE_H
 
+#include <algorithm>
+
 #include <SparkyStudios/Audio/Amplitude/Core/Common.h>
 #include <SparkyStudios/Audio/Amplitude/Math/Orientation.h>
 #include <SparkyStudios/Audio/Amplitude/Math/Shape.h>
@@ -142,7 +144,6 @@ namespace SparkyStudios::Audio::Amplitude
             : _id(kAmInvalidObjectId)
             , _reflectionsProperties()
             , _needUpdate(false)
-            , _wasUpdated(false)
             , _playingSoundList(&ChannelInternalState::room_node)
         {
             for (AmSize i = 0; i < kAmRoomSurfaceCount; i++)
@@ -159,10 +160,38 @@ namespace SparkyStudios::Audio::Amplitude
             _id = kAmInvalidObjectId;
             _reflectionsProperties = RoomReflectionsProperties();
             _needUpdate = false;
-            _wasUpdated = false;
 
             for (AmSize i = 0; i < kAmRoomSurfaceCount; i++)
                 _materials[i] = RoomWallMaterial(eRoomWallMaterialType_Transparent);
+        }
+
+        /**
+         * @brief Makes this state a copy of @p other for the audio thread, without its place in the engine's lists.
+         *
+         * @param[in] other The state to copy. When it is @c nullptr, this state becomes invalid.
+         */
+        void CopyFrom(const RoomInternalState* other)
+        {
+            _isCopy = true;
+
+            if (other == nullptr)
+            {
+                _id = kAmInvalidObjectId;
+                return;
+            }
+
+            _id = other->_id;
+            _reflectionsProperties = other->_reflectionsProperties;
+            _needUpdate = other->_needUpdate;
+            std::copy_n(other->_materials, kAmRoomSurfaceCount, _materials);
+        }
+
+        /**
+         * @brief Whether handles to this state are valid: it is one of the engine's, or a copy of one.
+         */
+        [[nodiscard]] AM_INLINE bool IsAlive() const
+        {
+            return _id != kAmInvalidObjectId && (_isCopy || node.in_list());
         }
 
         /**
@@ -281,6 +310,7 @@ namespace SparkyStudios::Audio::Amplitude
         AM_INLINE void SetWallMaterial(eRoomWall wall, const RoomWallMaterial& material)
         {
             _materials[static_cast<AmSize>(wall)] = material;
+            _needUpdate = true;
         }
 
         [[nodiscard]] AM_INLINE const RoomWallMaterial& GetWallMaterial(eRoomWall wall) const
@@ -374,22 +404,14 @@ namespace SparkyStudios::Audio::Amplitude
          * @brief Updates the reflection properties of this room.
          *
          * @note The Engine calls this method automatically on each frame update.
+         *
+         * @param[in] deltaTime The time elapsed since the last frame, in milliseconds.
          */
-        void Update();
+        void Update(AmTime deltaTime);
 
         [[nodiscard]] AM_INLINE bool NeedsUpdate() const
         {
             return _needUpdate;
-        }
-
-        AM_INLINE void SetWasUpdated(bool updated)
-        {
-            _wasUpdated = updated;
-        }
-
-        [[nodiscard]] AM_INLINE bool WasUpdated() const
-        {
-            return _wasUpdated;
         }
 
         ChannelList& GetPlayingSoundList()
@@ -406,12 +428,12 @@ namespace SparkyStudios::Audio::Amplitude
 
     private:
         AmRoomID _id;
+        bool _isCopy = false;
 
         RoomWallMaterial _materials[kAmRoomSurfaceCount];
         RoomReflectionsProperties _reflectionsProperties;
 
         bool _needUpdate;
-        bool _wasUpdated;
 
         ChannelList _playingSoundList;
     };

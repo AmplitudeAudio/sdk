@@ -135,7 +135,7 @@ namespace SparkyStudios::Audio::Amplitude::Internal
         return _y;
     }
 
-    AmReal32 ReverbFilters::AllPass(AmReal32 x, AmInt32 size, AmReal32 feedBack)
+    AmReal32 ReverbFilters::AllPass(AmReal32 x, AmInt32 size, AmReal32 feedBack, AmReal32 decay)
     {
         if (_delayLines.size() == 0)
             return x;
@@ -144,8 +144,9 @@ namespace SparkyStudios::Audio::Amplitude::Internal
         if (_delayIndex >= _delaySize)
             _delayIndex = 0;
 
-        x += _delayLines[_delayIndex] * feedBack;
-        _y = _delayLines[_delayIndex] + (x * (-feedBack));
+        const AmReal32 delayed = _delayLines[_delayIndex] * decay;
+        x += delayed * feedBack;
+        _y = delayed + (x * (-feedBack));
         _delayLines[_delayIndex] = x;
         _delayIndex != _delaySize - 1 ? _delayIndex++ : _delayIndex = 0;
 

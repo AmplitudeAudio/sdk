@@ -188,4 +188,40 @@ namespace SparkyStudios::Audio::Amplitude::Tests
     };
 
     AM_REGISTER_TEST(core_sound_scheduler, random_scheduler_always_terminates);
+
+    // A collection may hold entries made for another scheduler: they are all as likely.
+    AM_TEST_CASE(EngineTestCase, core_sound_scheduler, random_scheduler_plays_entries_without_a_weight)
+    {
+    public:
+        void Run() override
+        {
+            flatbuffers::FlatBufferBuilder builder;
+            const auto entries = builder.CreateVector(std::vector{ CreateDefaultCollectionEntry(builder, kSounds[0]).Union(),
+                                                                   CreateSequenceSchedulerCollectionEntry(builder, kSounds[1]).Union() });
+            const auto types = builder.CreateVector(std::vector<uint8_t>{ CollectionEntry_Default, CollectionEntry_Sequence });
+            const auto name = builder.CreateString("mixed_entries");
+
+            CollectionDefinitionBuilder collection(builder);
+            collection.add_id(424244);
+            collection.add_name(name);
+            collection.add_sounds_type(types);
+            collection.add_sounds(entries);
+            builder.Finish(collection.Finish());
+
+            RandomScheduler scheduler(nullptr);
+            scheduler.Init(flatbuffers::GetRoot<CollectionDefinition>(builder.GetBufferPointer()));
+
+            std::srand(12345);
+            int first = 0;
+            for (int i = 0; i < 400; ++i)
+            {
+                const Sound* sound = scheduler.Select({});
+                AM_EXPECT(sound != nullptr);
+                first += sound != nullptr && sound->GetId() == kSounds[0] ? 1 : 0;
+            }
+            AM_EXPECT(first > 120 && first < 280);
+        }
+    };
+
+    AM_REGISTER_TEST(core_sound_scheduler, random_scheduler_plays_entries_without_a_weight);
 } // namespace SparkyStudios::Audio::Amplitude::Tests

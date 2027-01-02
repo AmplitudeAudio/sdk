@@ -46,6 +46,83 @@ namespace SparkyStudios::Audio::Amplitude::Fidelity
     /// Engine name of the RTPC the glide sound's pitch curve follows.
     constexpr const char* kGlideRtpcName = "fidelity_pitch";
 
+    /// Engine names of two short, distinct 2D tones (on the buses "duck_hard" and "duck_soft"), and of the play-all collection
+    /// that plays the first, then the second.
+    constexpr const char* kFirstToneName = "fidelity.tone_a";
+    constexpr const char* kSecondToneName = "fidelity.tone_b";
+    constexpr const char* kPlayAllCollectionName = "fidelity.play_all";
+
+    /// Same as the play-all collection, with a sound that cannot start (3 channels) between the two tones.
+    constexpr const char* kPlayAllWithBrokenSoundName = "fidelity.play_all_broken";
+
+    /// Same as the play-all collection, with the first tone only, whose entry has its own gain and pitch.
+    constexpr const char* kCollectionEntryName = "fidelity.collection_entry";
+    constexpr double kCollectionEntryGain = 0.25;
+    constexpr double kCollectionEntryPitch = 2.0;
+
+    /// Same collection, with the two tones streamed.
+    constexpr const char* kStreamedPlayAllCollectionName = "fidelity.play_all_streamed";
+
+    /// Engine name of kPositionalSineName, streamed.
+    constexpr const char* kStreamedPositionalSineName = "fidelity.positional_sine_stream";
+
+    /// Engine name of a collection that plays one of the two tones, picked at random but never the last one it played.
+    constexpr const char* kPlayOneCollectionName = "fidelity.play_one";
+
+    /// Engine name of the first tone played three times in a row.
+    constexpr const char* kLoopedToneName = "fidelity.tone_looped";
+
+    /// Length of each of the two tones, in seconds.
+    constexpr double kToneSeconds = 0.25;
+
+    /// Engine name of a 2D switch container that follows its switch: a 997 Hz loop for each of its two states.
+    constexpr const char* kSwitchContainerName = "fidelity.switch_container";
+    /// Same container, but one that only reads its switch when it is played.
+    constexpr const char* kOnPlaySwitchContainerName = "fidelity.switch_container_on_play";
+    /// kSwitchContainerName, with the first tone, not looped, for its first state.
+    constexpr const char* kOneShotSwitchContainerName = "fidelity.switch_container_one_shot";
+    /// Same container, with the first tone and the looped one, which lasts longer, both for its first state.
+    constexpr const char* kLayeredSwitchContainerName = "fidelity.switch_container_layered";
+    /// Same container, with kCollectionEntryName for its first state.
+    constexpr const char* kCollectionSwitchContainerName = "fidelity.switch_container_collection";
+    /// Same container, with the looped tone and a 997 Hz loop, both for its first state, and each with its own fades. The
+    /// loop is also registered to the third state, with other fades.
+    constexpr const char* kEntryFadesSwitchContainerName = "fidelity.switch_container_entry_fades";
+    /// Same container, where entries share their object. The loop has an entry for the first state, and another one for the
+    /// second and third states, which continues between them. The looped tone has two entries for the third state.
+    constexpr const char* kSharedSoundSwitchContainerName = "fidelity.switch_container_shared_sound";
+    constexpr const char* kSwitchName = "fidelity.switch";
+    constexpr const char* kFirstSwitchStateName = "first";
+    constexpr const char* kSecondSwitchStateName = "second";
+    constexpr const char* kThirdSwitchStateName = "third";
+
+    /// A fade of a switch container entry.
+    struct EntryFade
+    {
+        double milliseconds = 100.0;
+        const char* fader = "Linear";
+    };
+
+    /// Fades of the entries of kEntryFadesSwitchContainerName in its first state. The fader of the container is Linear.
+    constexpr EntryFade kToneFadeIn{ 100.0, "EaseIn" };
+    constexpr EntryFade kToneFadeOut{ 200.0, "EaseOut" };
+    constexpr EntryFade kLoopFadeIn{ 200.0, "EaseOut" };
+    constexpr EntryFade kLoopFadeOut{ 100.0, "EaseIn" };
+
+    /// Engine names of positional objects with the same attenuation: a flat gain of 1 up to kAttenuationDistance, and 0 from there
+    /// on. A 997 Hz loop that ducks the "ducked" bus, the same loop streamed, which ducks nothing, a collection that plays one of
+    /// two 997 Hz loops, and a switch container that plays two of them together in its first state.
+    constexpr const char* kAttenuatedSoundName = "fidelity.attenuated";
+    constexpr const char* kStreamedAttenuatedSoundName = "fidelity.attenuated_stream";
+    constexpr const char* kAttenuatedCollectionName = "fidelity.attenuated_collection";
+    constexpr const char* kAttenuatedSwitchContainerName = "fidelity.attenuated_switch_container";
+    constexpr double kAttenuationDistance = 100.0;
+
+    /// Engine names of short 2D tones in every multichannel layout.
+    constexpr const char* kQuadToneName = "fidelity.tone_quad";
+    constexpr const char* kSurround51ToneName = "fidelity.tone_surround51";
+    constexpr const char* kSurround71ToneName = "fidelity.tone_surround71";
+
     /**
      * @brief Where the generated project (JSON sources) and the compiled assets (with stimulus WAVs) live.
      */

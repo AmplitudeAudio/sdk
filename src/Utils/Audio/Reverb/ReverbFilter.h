@@ -38,7 +38,7 @@ namespace SparkyStudios::Audio::Amplitude::Internal
         AmReal32 LowPassCombFeedBack(AmReal32 x, AmInt32 size, AmReal32 fb, AmReal32 cutOff);
 
         AmReal32 AllPass(AmReal32 x, AmInt32 size);
-        AmReal32 AllPass(AmReal32 x, AmInt32 size, AmReal32 feedBack);
+        AmReal32 AllPass(AmReal32 x, AmInt32 size, AmReal32 feedBack, AmReal32 decay = 1.0f);
         AmReal32 AllPassTap(AmReal32 x, SparkyStudios::Audio::Amplitude::AmInt32 size, AmInt32 tap);
 
         void SetLength(AmInt32 length);

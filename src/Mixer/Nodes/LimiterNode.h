@@ -20,6 +20,8 @@
 #include <SparkyStudios/Audio/Amplitude/Core/Memory.h>
 #include <SparkyStudios/Audio/Amplitude/Mixer/Node.h>
 
+#include <DSP/PeakLimiter.h>
+
 namespace SparkyStudios::Audio::Amplitude
 {
     class LimiterNodeInstance final : public ProcessorNodeInstance
@@ -40,15 +42,13 @@ namespace SparkyStudios::Audio::Amplitude
         void SetParameter(AmSize index, AmReal32 value) override;
 
     private:
-        void UpdateCoefficients(AmReal32 sampleRate);
-
+        PeakLimiter _limiter;
         AmReal32 _sampleRate = 0.0f;
-        AmReal32 _attackCoeff = 0.0f;
-        AmReal32 _releaseCoeff = 0.0f;
-
-        AmReal32 _enveloppe = 0.0f;
     };
 
+    /**
+     * @brief Limits the peaks of a single voice. The final mix has its own limiter, see @c OutputStage.
+     */
     class LimiterNode final : public Node
     {
     public:

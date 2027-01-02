@@ -85,22 +85,23 @@ namespace SparkyStudios::Audio::Amplitude
     {
         Initialize(RobotizeFilter::ATTRIBUTE_LAST);
 
-        _duration = 0.0;
+        _phase = 0.0;
         m_parameters[RobotizeFilter::ATTRIBUTE_FREQUENCY] = parent->m_frequency;
         m_parameters[RobotizeFilter::ATTRIBUTE_WAVEFORM] = static_cast<AmReal32>(parent->m_waveform);
     }
 
-    void RobotizeFilterInstance::AdvanceFrame(AmTime deltaTime)
+    void RobotizeFilterInstance::Process(const AudioBuffer& in, AudioBuffer& out, AmUInt64 frames, AmUInt32 sampleRate)
     {
-        _duration += deltaTime;
-        FilterInstance::AdvanceFrame(deltaTime);
+        FilterInstance::Process(in, out, frames, sampleRate);
+
+        _phase += static_cast<AmReal64>(frames) * m_parameters[RobotizeFilter::ATTRIBUTE_FREQUENCY] / sampleRate;
+        _phase -= std::floor(_phase);
     }
 
     void RobotizeFilterInstance::ProcessChannel(
         const AudioBuffer& in, AudioBuffer& out, AmUInt16 channel, AmUInt64 frames, AmUInt32 sampleRate)
     {
-        const auto period = static_cast<AmInt32>(static_cast<AmReal32>(sampleRate) / m_parameters[RobotizeFilter::ATTRIBUTE_FREQUENCY]);
-        const auto start = static_cast<AmInt32>(_duration * sampleRate) % period;
+        const AmReal64 step = static_cast<AmReal64>(m_parameters[RobotizeFilter::ATTRIBUTE_FREQUENCY]) / sampleRate;
 
         const auto& inChannel = in.GetChannel(channel);
         auto& outChannel = out.GetChannel(channel);
@@ -110,7 +111,8 @@ namespace SparkyStudios::Audio::Amplitude
             const AmReal32 x = inChannel[f];
             /* */ AmReal32 y;
 
-            const AmReal32 wPos = static_cast<AmReal32>((start + f) % period) / static_cast<AmReal32>(period);
+            const AmReal64 position = _phase + static_cast<AmReal64>(f) * step;
+            const auto wPos = static_cast<AmReal32>(position - std::floor(position));
 
             y = x * (GenerateWaveform(static_cast<AmInt32>(m_parameters[RobotizeFilter::ATTRIBUTE_WAVEFORM]), wPos) + 0.5f);
 

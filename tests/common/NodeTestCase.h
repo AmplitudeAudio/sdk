@@ -54,6 +54,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         Entity GetEntity() const override { return {}; }
         Listener GetListener() const override { return {}; }
         Room GetRoom() const override { return {}; }
+        AmReal32 GetRoomGain() const override { return 0.0f; }
         Channel GetChannel() const override { return {}; }
         Bus GetBus() const override { return {}; }
         eSpatialization GetSpatialization() const override { return eSpatialization_None; }
@@ -96,7 +97,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         void SetListener(const Listener& listener) { _listener = listener; }
         void SetEntity(const Entity& entity) { _entity = entity; }
         void SetRoom(const Room& room) { _room = room; }
-        void SetChannel(const Channel& channel) { _channel = channel; }
+        void SetRoomGain(AmReal32 gain) { _roomGain = gain; }
         void SetSound(const Sound* sound) { _sound = sound; }
         void SetAttenuation(const Attenuation* attenuation) { _attenuation = attenuation; }
         void SetObstruction(AmReal32 obstruction) { _obstruction = obstruction; }
@@ -129,7 +130,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         Listener GetListener() const override { return _listener; }
         Entity GetEntity() const override { return _entity; }
         Room GetRoom() const override { return _room; }
-        Channel GetChannel() const override { return _channel; }
+        AmReal32 GetRoomGain() const override { return _roomGain; }
         const Sound* GetSound() const override { return _sound; }
         const Attenuation* GetAttenuation() const override { return _attenuation; }
         AmReal32 GetObstruction() const override { return _obstruction; }
@@ -166,7 +167,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         Listener _listener;
         Entity _entity;
         Room _room;
-        Channel _channel;
+        AmReal32 _roomGain = 0.0f;
         const Sound* _sound = nullptr;
         const Attenuation* _attenuation = nullptr;
         AmReal32 _obstruction;

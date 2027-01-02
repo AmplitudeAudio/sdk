@@ -111,6 +111,7 @@ namespace SparkyStudios::Audio::Amplitude
         EventActionType _type;
         Scope _scope;
         std::vector<AmObjectID> _targets;
+        std::vector<AmReal32> _parameters;
 
         std::vector<Channel> _playingChannels;
         AmTime _accumulatedTime;

@@ -60,8 +60,9 @@ namespace SparkyStudios::Audio::Amplitude
         return m_name;
     }
 
-    const DeviceDescription& Driver::GetDeviceDescription() const
+    DeviceDescription Driver::GetDeviceDescription() const
     {
+        const std::lock_guard lock(m_deviceDescriptionMutex);
         return m_deviceDescription;
     }
 
@@ -105,6 +106,10 @@ namespace SparkyStudios::Audio::Amplitude
         if (!defaultName.empty())
             if (const auto& it = drivers.find(defaultName); it != drivers.end())
                 return it->second;
+
+        // The null driver is always registered next to it, and must not silence a game that chose none.
+        if (const auto& it = drivers.find("miniaudio"); it != drivers.end())
+            return it->second;
 
         return drivers.rbegin()->second;
     }

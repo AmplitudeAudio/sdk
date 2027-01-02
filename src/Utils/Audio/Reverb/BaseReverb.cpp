@@ -202,13 +202,6 @@ namespace SparkyStudios::Audio::Amplitude::Internal
         SetWeights(weights, numSet, _combGainWeight);
     }
 
-    void BaseReverb::SetCombWeightsAll(AmReal32 feedback)
-    {
-        feedback = AM_CLAMP(feedback, 0.0f, 1.0f);
-        for (AmReal32& i : _combGainWeight)
-            i = feedback;
-    }
-
     void BaseReverb::SetCombTimes(const AmReal32* times, AmUInt32 numSet)
     {
         LimitNumFilters(numSet, 0);

@@ -38,19 +38,24 @@ namespace SparkyStudios::Audio::Amplitude
 
     std::shared_ptr<EffectInstance> EffectImpl::CreateInstance() const
     {
+        std::erase_if(
+            _instances,
+            [](const std::weak_ptr<EffectInstanceImpl>& instance)
+            {
+                return instance.expired();
+            });
+
         auto effect = ampoolshared(eMemoryPoolKind_Engine, EffectInstanceImpl, this);
         _instances.push_back(effect);
 
         return effect;
     }
 
-    void EffectImpl::Update()
+    void EffectImpl::Update([[maybe_unused]] AmTime deltaTime)
     {
-        // Update effect parameters
-        for (auto&& instance : _instances)
-            if (instance != nullptr)
-                for (AmSize i = 0, l = _parameters.size(); i < l; ++i)
-                    instance->GetFilter()->SetParameter(i, _parameters[i].GetValue());
+        for (const auto& weakInstance : _instances)
+            if (const auto instance = weakInstance.lock(); instance != nullptr)
+                instance->PostParameters(_parameters);
     }
 
     bool EffectImpl::LoadDefinition(const EffectDefinition* definition, std::shared_ptr<EngineInternalState> state)
@@ -81,19 +86,41 @@ namespace SparkyStudios::Audio::Amplitude
     }
 
     EffectInstanceImpl::EffectInstanceImpl(const EffectImpl* parent)
-        : _parent(parent)
+        : _filterInstance(parent->_filter->CreateInstance())
+        , _postedParameters(parent->_parameters.size())
+        , _appliedParameters(parent->_parameters.size())
     {
-        _filterInstance = _parent->_filter->CreateInstance();
+        PostParameters(parent->_parameters);
 
-        // First initialization of filter parameters
-        for (AmSize i = 0, l = _parent->_parameters.size(); i < l; ++i)
-            _filterInstance->SetParameter(i, _parent->_parameters[i].GetValue());
+        for (AmSize i = 0, l = _appliedParameters.size(); i < l; ++i)
+        {
+            _appliedParameters[i] = _postedParameters[i].load(std::memory_order_relaxed);
+            _filterInstance->SetParameter(static_cast<AmUInt32>(i), _appliedParameters[i]);
+        }
     }
 
     EffectInstanceImpl::~EffectInstanceImpl()
     {
         _filterInstance = nullptr;
-        _parent = nullptr;
+    }
+
+    void EffectInstanceImpl::PostParameters(const std::vector<RtpcValue>& parameters)
+    {
+        for (AmSize i = 0, l = _postedParameters.size(); i < l; ++i)
+            _postedParameters[i].store(parameters[i].GetValue(), std::memory_order_relaxed);
+    }
+
+    void EffectInstanceImpl::ApplyParameters()
+    {
+        for (AmSize i = 0, l = _postedParameters.size(); i < l; ++i)
+        {
+            const AmReal32 value = _postedParameters[i].load(std::memory_order_relaxed);
+            if (value == _appliedParameters[i])
+                continue;
+
+            _appliedParameters[i] = value;
+            _filterInstance->SetParameter(static_cast<AmUInt32>(i), value);
+        }
     }
 
     std::shared_ptr<FilterInstance> EffectInstanceImpl::GetFilter() const

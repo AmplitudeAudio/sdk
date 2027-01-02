@@ -59,6 +59,15 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 AM_EXPECT_EQ(wrapper.GetWallMaterial(eRoomWall_Right), RoomWallMaterial(eRoomWallMaterialType_Transparent));
             }
 
+            // A material set after an update is heard too.
+            {
+                state.Update(0.0);
+                AM_EXPECT_EQ(0.0f, state.GetCoefficients()[eRoomWall_Left]);
+                state.SetWallMaterial(eRoomWall_Left, RoomWallMaterial(eRoomWallMaterialType_Marble));
+                state.Update(0.0);
+                AM_EXPECT(state.GetCoefficients()[eRoomWall_Left] > 0.9f);
+            }
+
             {
                 wrapper.SetWallMaterial(eRoomWall_Left, RoomWallMaterial(eRoomWallMaterialType_Wood));
                 wrapper.SetWallMaterial(eRoomWall_Right, RoomWallMaterial(eRoomWallMaterialType_Glass));

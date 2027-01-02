@@ -40,13 +40,13 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             for (int i = 0; i < 50; ++i)
                 low.push_back(amEngine->Play(sound, AmVector3{ 0.0f, 0.0f, 0.0f }, 0.5f));
 
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
             for (const auto& channel : low)
                 realIds.push_back(channel.GetState()->GetRealChannel().GetID());
 
             Channel high = amEngine->Play(sound, AmVector3{ 0.0f, 0.0f, 0.0f }, 1.0f);
 
-            // Catch the steal within a millisecond: the old voice's 10 ms release is then still running.
+            // The steal is checked right after the frame that did it: the old voice's 10 ms release is then still running.
             ChannelInternalState* state = nullptr;
             AmChannelID oldId = kAmInvalidObjectId;
             for (int i = 0; i < 2000 && state == nullptr; ++i)
@@ -62,7 +62,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 }
 
                 if (state == nullptr)
-                    Thread::Sleep(1);
+                    amEngine->AdvanceFrame(kFrameDelta);
             }
 
             AM_EXPECT_NOT(state == nullptr);
@@ -95,7 +95,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 if (recycled && rendering)
                     recycledWhileRendering = true;
 
-                amEngine->WaitUntilFrames(1);
+                AdvanceFrames(1);
             }
 
             AM_EXPECT_NOT(recycledWhileRendering);

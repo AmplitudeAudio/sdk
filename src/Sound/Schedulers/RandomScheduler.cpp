@@ -28,6 +28,15 @@ namespace SparkyStudios::Audio::Amplitude
         : RandomScheduler(nullptr)
     {}
 
+    /// Only the entries made for this scheduler have a weight.
+    static AmReal32 GetWeight(const CollectionDefinition* definition, flatbuffers::uoffset_t index)
+    {
+        if (definition->sounds_type()->GetEnum<CollectionEntry>(index) != CollectionEntry_Random)
+            return 1.0f;
+
+        return definition->sounds()->GetAs<RandomSchedulerCollectionEntry>(index)->weight();
+    }
+
     RandomScheduler::RandomScheduler(const RandomSoundSchedulerConfig* config)
         : _probabilitiesSum(0.0f)
         , _definition(nullptr)
@@ -49,8 +58,8 @@ namespace SparkyStudios::Audio::Amplitude
 
         for (flatbuffers::uoffset_t i = 0; i < sample_count; ++i)
         {
-            const auto* entry = definition->sounds()->GetAs<RandomSchedulerCollectionEntry>(i);
-            _probabilitiesSum += entry->weight();
+            const auto* entry = definition->sounds()->GetAs<DefaultCollectionEntry>(i);
+            _probabilitiesSum += GetWeight(definition, i);
             _sounds.push_back(amEngine->GetSoundHandle(entry->sound()));
         }
     }
@@ -64,7 +73,7 @@ namespace SparkyStudios::Audio::Amplitude
 
         const auto weightOf = [this](const size_t index) -> AmReal32
         {
-            return _definition->sounds()->GetAs<RandomSchedulerCollectionEntry>(static_cast<flatbuffers::uoffset_t>(index))->weight();
+            return GetWeight(_definition, static_cast<flatbuffers::uoffset_t>(index));
         };
 
         // `excluded` is a sound that must not be picked (the one just played, when avoid-repeat is relaxed).

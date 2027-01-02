@@ -31,13 +31,13 @@ namespace SparkyStudios::Audio::Amplitude::Tests
     public:
         void Run() override
         {
-            CollectionHandle footsteps = amEngine->GetCollectionHandle("grass_footsteps");
+            SoundHandle sound = amEngine->GetSoundHandle("test_sound_09");
 
             Entity entity = amEngine->AddEntity(4343);
             AM_EXPECT(entity.Valid());
 
-            Channel channel = amEngine->Play(footsteps, entity);
-            amEngine->WaitUntilFrames(2);
+            Channel channel = amEngine->Play(sound, entity);
+            AdvanceFrames(2);
             AM_EXPECT(channel.Valid());
 
             channel.EnableInstancing(eChannelInstanceMode_Separate);

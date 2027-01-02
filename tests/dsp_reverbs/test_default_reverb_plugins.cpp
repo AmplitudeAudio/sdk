@@ -44,7 +44,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 AM_EXPECT_NOT(inst == nullptr);
                 inst->Initialize(sampleRate);
                 inst->Configure(frameCount);
-                inst->SetRoomParameters(0.8f, 0.2f);
+                inst->SetRoomParameters(8.0f, 0.2f);
 
                 AudioBuffer inStereo(frameCount, 2);
                 AudioBuffer outStereo(frameCount, 2);
@@ -98,7 +98,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 AM_EXPECT_NOT(inst == nullptr);
                 inst->Initialize(sampleRate);
                 inst->Configure(frameCount);
-                inst->SetRoomParameters(0.5f, 0.5f);
+                inst->SetRoomParameters(5.0f, 0.5f);
                 inst->Reset();
 
                 AudioBuffer in(frameCount, 2);

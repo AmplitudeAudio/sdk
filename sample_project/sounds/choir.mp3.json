@@ -1,0 +1,17 @@
+{
+  "id": 2710,
+  "name": "choir",
+  "effect": 0,
+  "gain": { "kind": "Static", "value": 1 },
+  "pitch": { "kind": "Static", "value": 1 },
+  "bus": 1,
+  "priority": { "kind": "Static", "value": 1 },
+  "spatialization": 1,
+  "attenuation": 0,
+  "scope": 1,
+  "fader": "Linear",
+  "stream": true,
+  "loop": { "enabled": true, "loop_count": 0 },
+  "near_field_gain": { "kind": "Static", "value": 0 },
+  "path": "choir.mp3"
+}

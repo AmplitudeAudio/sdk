@@ -83,6 +83,7 @@ namespace SparkyStudios::Audio::Amplitude
     void ResampleStream::Reset()
     {
         _fifoCount = 0;
+        _wraps = 0;
         _inputConsumed = 0;
         _primedInput = 0;
         _endInput = 0;
@@ -231,6 +232,7 @@ namespace SparkyStudios::Audio::Amplitude
                 report.firstWrapFrame = toOutput(read.firstWrapOffset);
 
             report.wraps += read.wraps;
+            _wraps += read.wraps;
         }
 
         if (read.ended && !_endSeen)
@@ -269,5 +271,28 @@ namespace SparkyStudios::Audio::Amplitude
             return reader.GetCursor();
 
         return reader.Rewind(_fifoCount + _primedInput);
+    }
+
+    AmUInt64 ResampleStream::GetPassesDone(const SourceReader& reader) const
+    {
+        const AmUInt64 ahead = _fifoCount + _primedInput;
+        const AmUInt64 played = reader.GetCursor() - reader.GetRegionStart();
+        if (reader.IsEnded() || ahead <= played)
+            return _wraps;
+
+        // GetSourcePosition() goes back across that many seams.
+        const AmUInt64 length = reader.GetRegionEnd() - reader.GetRegionStart();
+        const AmUInt64 seams = (ahead - played + length - 1) / length;
+        return _wraps - AM_MIN(_wraps, seams);
+    }
+
+    AmUInt64 ResampleStream::GetPassesLeft(const SourceReader& reader) const
+    {
+        const AmUInt32 wraps = reader.GetRemainingWraps();
+        if (wraps == SourceReader::kInfiniteWraps)
+            return 0;
+
+        // The wraps the reader made ahead of the position are still to be heard.
+        return static_cast<AmUInt64>(wraps) + 1 + (_wraps - GetPassesDone(reader));
     }
 } // namespace SparkyStudios::Audio::Amplitude

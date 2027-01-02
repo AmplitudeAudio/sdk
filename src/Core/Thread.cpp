@@ -163,11 +163,24 @@ namespace SparkyStudios::Audio::Amplitude::Thread
     } // namespace
 #endif
 
+    static void FreeThreadData(AmVoidPtr d)
+    {
+        ampooldelete(eMemoryPoolKind_IO, AmThreadData, static_cast<AmThreadData*>(d));
+    }
+
     static AmVoidPtr ThreadFunc(AmVoidPtr d)
     {
-        auto* p = static_cast<AmThreadData*>(d);
+        const auto* p = static_cast<AmThreadData*>(d);
+#if AM_PLATFORM_ANDROID
+        // Terminate() stops the thread from a signal handler, where the allocator must not be used: the data leaks then.
         p->mFunc(p->mParam);
-        ampooldelete(eMemoryPoolKind_IO, AmThreadData, p);
+        FreeThreadData(d);
+#else
+        // Runs when the function returns, and also when Terminate() stops the thread.
+        pthread_cleanup_push(FreeThreadData, d);
+        p->mFunc(p->mParam);
+        pthread_cleanup_pop(1);
+#endif
         return nullptr;
     }
 
@@ -303,24 +316,41 @@ namespace SparkyStudios::Audio::Amplitude::Thread
     AwaitablePoolTask::AwaitablePoolTask()
         : _condition()
         , _mutex()
+        , _done(false)
     {}
 
     void AwaitablePoolTask::Work()
     {
         AwaitableWork();
+
+        {
+            std::lock_guard lock(_mutex);
+            _done = true;
+        }
+
         _condition.notify_all();
     }
 
     void AwaitablePoolTask::Await()
     {
         std::unique_lock lock(_mutex);
-        _condition.wait(lock);
+        _condition.wait(
+            lock,
+            [this]()
+            {
+                return _done;
+            });
     }
 
     bool AwaitablePoolTask::Await(AmUInt64 duration)
     {
         std::unique_lock lock(_mutex);
-        return _condition.wait_for(lock, std::chrono::milliseconds(duration)) == std::cv_status::no_timeout;
+        return _condition.wait_for(
+            lock, std::chrono::milliseconds(duration),
+            [this]()
+            {
+                return _done;
+            });
     }
 
     Pool::Pool()

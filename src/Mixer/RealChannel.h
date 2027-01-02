@@ -17,6 +17,9 @@
 #ifndef _AM_IMPLEMENTATION_MIXER_REAL_CHANNEL_H
 #define _AM_IMPLEMENTATION_MIXER_REAL_CHANNEL_H
 
+#include <memory>
+#include <optional>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -34,12 +37,42 @@ namespace SparkyStudios::Audio::Amplitude
     class SoundInstance;
 
     struct EngineInternalState;
+    struct VoiceStreamSlot;
     class ChannelInternalState;
 
     class AmplimixImpl;
+    struct SoundInstanceSettings;
 
     /**
-     * @brief Options taken by @c RealChannel::Play, shared across the layers started together.
+     * @brief Gets the pitch a sound plays at: the one of its entry in a container, on top of the one of the channel.
+     *
+     * The pitch of the channel already is the one of a sound played on its own.
+     *
+     * @param[in] settings The settings of the sound instance.
+     * @param[in] pitch The pitch of the channel.
+     */
+    [[nodiscard]] AmReal32 WithEntryPitch(const SoundInstanceSettings& settings, AmReal32 pitch);
+
+    /**
+     * @brief Where a separate-mode instance starts in a layer.
+     */
+    struct InstanceStart
+    {
+        AmUInt64 position = 0; ///< First source frame heard.
+        AmUInt32 loopCount = 0; ///< Passes to play, counting the first one. 0 loops forever. Ignored by a sound that does not loop.
+    };
+
+    /**
+     * @brief A seek that lands at a given frame of the audio clock.
+     */
+    struct ScheduledSeek
+    {
+        AmUInt64 position = 0; ///< Source frame heard from there.
+        AmUInt64 clock = 0; ///< Audio-clock frame it lands at.
+    };
+
+    /**
+     * @brief Options taken by @c RealChannel::Play for a layer.
      *
      * @c startPosition and @c startPositionClock let a fresh voice resume at a virtual cursor's live position;
      * @c startFrame is the audio-clock frame of the voice's first audible sample.
@@ -47,9 +80,15 @@ namespace SparkyStudios::Audio::Amplitude
     struct RealChannelPlayOptions
     {
         AmTime fadeIn = 0.0; ///< Milliseconds; forwarded to VoiceStartOptions::fadeIn.
+        AmString fadeInFader; ///< Fader of fadeIn. Empty uses the fader of the channel.
         AmUInt64 startPosition = 0; ///< First source frame heard; forwarded to VoiceStartOptions::startPosition.
         AmUInt64 startPositionClock = kVoiceAsap; ///< Audio-clock frame startPosition was heard at, if any.
         AmUInt64 startFrame = kVoiceAsap;
+        eVoiceCommandKind commandKind = eVoiceCommandKind::Stop; ///< Stop or Pause, given to the voice for commandFrame.
+        AmUInt64 commandFrame = kVoiceAsap; ///< Audio-clock frame of the command; kVoiceAsap when there is none.
+        AmTime commandFade = 0.0; ///< Milliseconds.
+        std::unordered_map<AmChannelInstanceID, InstanceStart> instanceStarts; ///< The other instances start at the beginning.
+        std::optional<ScheduledSeek> seek; ///< Given to the voice once it started.
     };
 
     /**
@@ -79,6 +118,11 @@ namespace SparkyStudios::Audio::Amplitude
         void Initialize(AmChannelID index);
 
         /**
+         * @brief Gets the source frame at a playback position in milliseconds, clamped between 0 and @p length.
+         */
+        [[nodiscard]] static AmUInt64 ToSourceFrame(AmTime position, const SoundFormat& format, AmUInt64 length);
+
+        /**
          * @brief Play all the sound instances on the real channel.
          *
          * On failure every layer this call created is removed, and the call returns @c false. The instances of the
@@ -86,13 +130,14 @@ namespace SparkyStudios::Audio::Amplitude
          * @p owned so the caller destroys only the others.
          *
          * @param[in] instances The sound instances to play, one layer each.
-         * @param[in] options The play options.
+         * @param[in] options The play options of each instance.
          * @param[out] owned When not null, receives the instances the mixer took ownership of on failure.
          *
          * @return @c true when every instance started.
          */
         bool Play(
-            const std::vector<SoundInstance*>& instances, const RealChannelPlayOptions& options = {},
+            const std::vector<SoundInstance*>& instances,
+            const std::vector<RealChannelPlayOptions>& options,
             std::vector<SoundInstance*>* owned = nullptr);
 
         /**
@@ -150,8 +195,9 @@ namespace SparkyStudios::Audio::Amplitude
          *
          * @param layer The layer index to fade out.
          * @param duration The fade duration, in milliseconds.
+         * @param fader The name of the fader that shapes the fade.
          */
-        void FadeOutLayer(AmUInt32 layer, AmTime duration);
+        void FadeOutLayer(AmUInt32 layer, AmTime duration, const AmString& fader);
 
         /**
          * @brief Resumes every layer with an audio-rate fade-in.
@@ -193,6 +239,34 @@ namespace SparkyStudios::Audio::Amplitude
          * @return The requested start frame, or @c kVoiceAsap when the layer was not scheduled or is unknown.
          */
         [[nodiscard]] AmUInt64 GetRequestedStartFrame(AmUInt32 mixerLayerId) const;
+
+        /**
+         * @brief Gets the sound instance played by a mixer layer, or null when this channel does not own it.
+         *
+         * @param[in] mixerLayerId The mixer layer id.
+         */
+        [[nodiscard]] const SoundInstance* GetSoundInstance(AmUInt32 mixerLayerId) const;
+
+        /**
+         * @brief Whether a layer is fading out on its own, after a halt, a steal or a switch change.
+         *
+         * @param[in] mixerLayerId The mixer layer id.
+         */
+        [[nodiscard]] bool IsLayerStopping(AmUInt32 mixerLayerId) const;
+
+        /**
+         * @brief Checks if the channel has a layer other than the given one, which is not on its way out.
+         *
+         * @param[in] mixerLayerId The mixer layer to ignore.
+         */
+        [[nodiscard]] bool HasOtherLayer(AmUInt32 mixerLayerId) const;
+
+        /**
+         * @brief Stops a single layer with the shortest fade.
+         *
+         * @param[in] mixerLayerId The mixer layer id.
+         */
+        void StopMixerLayer(AmUInt32 mixerLayerId);
 
         /**
          * @brief Get the current playback position.
@@ -314,6 +388,11 @@ namespace SparkyStudios::Audio::Amplitude
         void SetOcclusion(AmReal32 occlusion);
 
         /**
+         * @brief Hands the current scene of the parent channel to every mixer layer (game thread, once per frame).
+         */
+        void PublishScene();
+
+        /**
          * @brief Keeps every playing layer's per-instance pipelines in step with @p instances (game thread).
          *
          * Creates pipelines for new instance IDs (up to the mixer's cap) and detaches pipelines of removed IDs.
@@ -371,17 +450,36 @@ namespace SparkyStudios::Audio::Amplitude
             AmChannelID startedChannelId = kAmInvalidObjectId; ///< The channel id the voice was started with (it outlives a steal).
             bool instanceTableInstalled = false; ///< The mixer layer has an instance pipeline table (game-side mirror).
             std::vector<AmChannelInstanceID> attachedInstanceIds; ///< Instance IDs with an attached pipeline (game-side mirror).
-            std::vector<AmChannelInstanceID> attachedStreamIds; ///< Instance IDs with an attached stream (game-side mirror).
+            std::unordered_map<AmChannelInstanceID, std::shared_ptr<const VoiceStreamSlot>>
+                attachedStreams; ///< Of the instances (game-side mirror).
             AmUInt64 requestedStartFrame = kVoiceAsap; ///< Audio-clock frame the start was scheduled at.
+            AmTime requestedFadeIn = 0.0; ///< The fade-in of that start, in milliseconds.
             bool paused = false; ///< Last transport command was a pause (game-side mirror).
             bool stopping = false; ///< A stop was posted; waiting for Finished.
-            bool isStream = false;                      ///< Whether this layer is streaming audio
-            bool isLoop = false;                        ///< Whether this layer should loop
-            AmReal32 gain = 1.0f;                       ///< Per-layer gain value (defaults to unity)
-            SoundInstance* soundInstance = nullptr;     ///< The sound instance playing on this layer
+            bool isStream = false; ///< Whether this layer is streaming audio
+            bool isLoop = false; ///< Whether this layer should loop
+            AmReal32 gain = 1.0f; ///< Per-layer gain value (defaults to unity)
+            SoundInstance* soundInstance = nullptr; ///< The sound instance playing on this layer
+            std::unordered_map<AmChannelInstanceID, InstanceStart> instanceStarts; ///< The ones that do not start at the beginning.
+
+            /// The last seek scheduled at a later frame, or the last seek of a streamed sound. It may have landed since.
+            std::optional<ScheduledSeek> seek;
+
+            /// Where an instance starts, or started, in this layer.
+            [[nodiscard]] InstanceStart GetInstanceStart(AmChannelInstanceID id) const;
+
+            /// Where an instance is in this layer, with the passes it has left: where it starts, until it is rendered.
+            [[nodiscard]] InstanceStart GetInstancePlace(AmChannelInstanceID id) const;
         };
 
         [[nodiscard]] AmUInt32 FindFreeLayer(AmUInt32 layerIndex = 0) const;
+
+        // Gets the only layer of the channel, not counting the ones on their way out next to it. Null when there are several.
+        [[nodiscard]] const LayerData* FindSingleLayer() const;
+        [[nodiscard]] LayerData* FindSingleLayer();
+
+        // Gets the seek the voice of a layer was given, but did not reach yet.
+        [[nodiscard]] std::optional<ScheduledSeek> GetPendingSeek(const LayerData& data) const;
 
         void SyncCurrentInstancePipelines();
 

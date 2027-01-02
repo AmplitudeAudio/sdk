@@ -45,4 +45,49 @@ namespace SparkyStudios::Audio::Amplitude::Tests
     };
 
     AM_REGISTER_TEST(core_sound_scheduler, sequence_scheduler_handles_empty_list);
+
+    AM_TEST_CASE(EngineTestCase, core_sound_scheduler, sequence_scheduler_skips_what_it_is_told_to)
+    {
+    public:
+        void Run() override
+        {
+            flatbuffers::FlatBufferBuilder builder;
+            const auto entries = builder.CreateVector(std::vector{ CreateSequenceSchedulerCollectionEntry(builder, 9991).Union(),
+                                                                   CreateSequenceSchedulerCollectionEntry(builder, 9992).Union(),
+                                                                   CreateSequenceSchedulerCollectionEntry(builder, 9993).Union() });
+            const auto types = builder.CreateVector(std::vector<uint8_t>(3, CollectionEntry_Sequence));
+            const auto name = builder.CreateString("sequence");
+            CollectionDefinitionBuilder collection(builder);
+            collection.add_id(424245);
+            collection.add_name(name);
+            collection.add_sounds_type(types);
+            collection.add_sounds(entries);
+            builder.Finish(collection.Finish());
+            const auto* definition = flatbuffers::GetRoot<CollectionDefinition>(builder.GetBufferPointer());
+
+            SequenceScheduler restart(nullptr);
+            restart.Init(definition);
+            AM_EXPECT(restart.Select({ 9991, 9992, 9993 }) == nullptr);
+            for (const AmSoundID expected : { 9991, 9993, 9991, 9993 })
+                AM_EXPECT_EQ(SelectId(restart, { 9992 }), expected);
+
+            flatbuffers::FlatBufferBuilder configBuilder;
+            configBuilder.Finish(CreateSequenceSoundSchedulerConfig(configBuilder, SequenceSoundSchedulerEndBehavior_Reverse));
+
+            SequenceScheduler reverse(flatbuffers::GetRoot<SequenceSoundSchedulerConfig>(configBuilder.GetBufferPointer()));
+            reverse.Init(definition);
+            for (const AmSoundID expected : { 9991, 9992, 9993, 9993, 9992, 9991, 9991, 9992 })
+                AM_EXPECT_EQ(SelectId(reverse, {}), expected);
+            AM_EXPECT(reverse.Select({ 9991, 9992, 9993 }) == nullptr);
+        }
+
+    private:
+        static AmSoundID SelectId(SequenceScheduler& scheduler, const std::unordered_set<AmSoundID>& toSkip)
+        {
+            const Sound* sound = scheduler.Select(toSkip);
+            return sound != nullptr ? sound->GetId() : kAmInvalidObjectId;
+        }
+    };
+
+    AM_REGISTER_TEST(core_sound_scheduler, sequence_scheduler_skips_what_it_is_told_to);
 } // namespace SparkyStudios::Audio::Amplitude::Tests

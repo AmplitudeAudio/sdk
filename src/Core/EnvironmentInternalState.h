@@ -79,7 +79,7 @@ namespace SparkyStudios::Audio::Amplitude
          *
          * @return The current orientation of this Environment.
          */
-        [[nodiscard]] const Orientation& GetOrientation();
+        [[nodiscard]] const Orientation& GetOrientation() const;
 
         /**
          * @brief Get the direction vector of the Environment.
@@ -142,6 +142,15 @@ namespace SparkyStudios::Audio::Amplitude
         [[nodiscard]] const Effect* GetEffect() const;
 
         /**
+         * @brief Identifies the last change of effect, over all environments. Unlike the address of the effect, it is never
+         * reused.
+         */
+        [[nodiscard]] AM_INLINE AmUInt64 GetEffectVersion() const
+        {
+            return _effectVersion;
+        }
+
+        /**
          * @brief Set the Zone for this environment.
          *
          * @param zone The environment's zone.
@@ -167,8 +176,10 @@ namespace SparkyStudios::Audio::Amplitude
          *
          * This method is called automatically by the Engine on
          * each frame update.
+         *
+         * @param[in] deltaTime The time elapsed since the last frame, in milliseconds.
          */
-        void Update();
+        void Update(AmTime deltaTime);
 
         /**
          * @brief Gets the version number of this Environment.
@@ -198,6 +209,7 @@ namespace SparkyStudios::Audio::Amplitude
 
         std::shared_ptr<Zone> _zone;
         const Effect* _effect;
+        AmUInt64 _effectVersion = 0;
 
         AmUInt32 _version;
     };

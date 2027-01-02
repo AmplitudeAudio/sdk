@@ -53,6 +53,9 @@ namespace SparkyStudios::Audio::Amplitude
 
     void AmAlignedReal32Buffer::Clear() const
     {
+        if (m_data == nullptr)
+            return;
+
         std::memset(m_data, 0, sizeof(AmReal32) * m_floats);
     }
 

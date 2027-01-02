@@ -64,7 +64,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
             _listenerState.SetLocation({ 0.0f, 0.0f, 0.0f });
             _listenerState.SetOrientation(Orientation({ 0.0f, 0.0f, -1.0f }, { 0.0f, 1.0f, 0.0f }));
-            _listenerState.Update();
+            _listenerState.Update(0.0);
             GetMockLayer().SetListener(InitTestListener(&_listenerState));
             GetMockLayer().SetAttenuation(&_attenuation);
 

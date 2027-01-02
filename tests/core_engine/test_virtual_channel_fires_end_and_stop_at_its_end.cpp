@@ -34,7 +34,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 scenario, amEngine->GetSoundHandle("test_sound_06"), amEngine->GetSoundHandle("test_sound_05"),
                 [](AmUInt64 frames)
                 {
-                    amEngine->WaitUntilFrames(frames);
+                    AdvanceFrames(frames);
                 });
 
             AM_EXPECT(ready);
@@ -51,7 +51,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 1500));
 
             // Let any duplicate show up.
-            amEngine->WaitUntilFrames(10);
+            AdvanceFrames(10);
             AM_EXPECT_EQ(1, scenario.stolenCounter->ended.load());
             AM_EXPECT_EQ(1, scenario.stolenCounter->stopped.load());
         }

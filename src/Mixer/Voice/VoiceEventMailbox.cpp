@@ -47,11 +47,14 @@ namespace SparkyStudios::Audio::Amplitude
         _pending[index] = true;
     }
 
-    void VoiceEventMailbox::Amend(eVoiceEventKind kind, AmUInt64 sourcePosition)
+    void VoiceEventMailbox::Amend(eVoiceEventKind kind, AmUInt64 sourcePosition, AmUInt32 passesDone)
     {
         const auto index = static_cast<AmSize>(kind);
-        if (_pending[index])
-            _events[index].sourcePosition = sourcePosition;
+        if (!_pending[index])
+            return;
+
+        _events[index].sourcePosition = sourcePosition;
+        _events[index].passesDone = passesDone;
     }
 
     void VoiceEventMailbox::Publish(VoiceEventQueue& queue)

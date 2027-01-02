@@ -72,7 +72,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(WaitUntil([&]() { return !a.Valid() || a.GetState()->Stopped(); }));
             AM_EXPECT(WaitUntil([&]() { return !b.Valid() || b.GetState()->Stopped(); }));
 
-            amEngine->WaitUntilFrames(10);
+            AdvanceFrames(10);
 
             AM_EXPECT_EQ(0, pausesA.load());
             AM_EXPECT_EQ(1, stopsA.load());

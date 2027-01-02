@@ -31,6 +31,20 @@
 #define AM_VERSION_PATCH ${VERSION_ALTER}
 #define AM_VERSION_BUILD "${GIT_COMMIT}"
 
+/**
+ * @brief The version of the format of the assets this SDK compiles, and the newest one the engine loads.
+ *
+ * @ingroup core
+ */
+#define AM_DATA_FORMAT_VERSION 1
+
+/**
+ * @brief The version of the format of the oldest assets the engine loads.
+ *
+ * @ingroup core
+ */
+#define AM_DATA_FORMAT_MIN_VERSION 1
+
 namespace SparkyStudios::Audio::Amplitude
 {
     /**

@@ -43,7 +43,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             const AmUInt64 target = amEngine->GetAudioClock() + amEngine->GetAudioClockRate() * 2; // two seconds
             AM_EXPECT(channel.ScheduleStart(target));
 
-            amEngine->WaitUntilFrames(10);
+            AdvanceFrames(10);
 
             // The null driver renders faster than real time, so a descheduled game thread can see the clock pass the
             // target: read the count first, then the clock, and only require the start to have waited when it began.

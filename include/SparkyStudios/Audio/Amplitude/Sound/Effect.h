@@ -46,8 +46,10 @@ namespace SparkyStudios::Audio::Amplitude
     public:
         /**
          * @brief Updates the effect parameters on each frame.
+         *
+         * @param[in] deltaTime The time elapsed since the last frame, in milliseconds.
          */
-        virtual void Update() = 0;
+        virtual void Update(AmTime deltaTime) = 0;
 
         /**
          * @brief Creates an instance of this effect.
@@ -85,6 +87,15 @@ namespace SparkyStudios::Audio::Amplitude
          * @see FilterInstance
          */
         [[nodiscard]] virtual std::shared_ptr<FilterInstance> GetFilter() const = 0;
+
+        /**
+         * @brief Gives the filter the latest value of each parameter of the effect.
+         *
+         * The game thread updates the parameters while the audio thread uses the filter: the thread that processes audio
+         * calls this right before @c FilterInstance::Process.
+         */
+        virtual void ApplyParameters()
+        {}
     };
 
 } // namespace SparkyStudios::Audio::Amplitude

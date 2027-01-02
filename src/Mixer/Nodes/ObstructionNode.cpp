@@ -45,7 +45,7 @@ namespace SparkyStudios::Audio::Amplitude
 
         const auto frames = input->GetFrameCount();
         const auto channels = input->GetChannelCount();
-        const auto sampleRate = layer->GetSoundFormat().GetSampleRate();
+        const auto sampleRate = layer->GetSampleRate();
 
         _currentObstruction = Lerp(kObstructionSmoothingCoefficient, _currentObstruction, obstruction);
 

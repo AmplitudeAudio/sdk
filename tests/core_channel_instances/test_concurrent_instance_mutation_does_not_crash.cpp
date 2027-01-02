@@ -32,7 +32,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             SoundHandle test_sound_01 = amEngine->GetSoundHandle("test_sound_01");
 
             Channel channel = amEngine->Play(test_sound_01);
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
             AM_EXPECT(channel.Valid());
 
             channel.EnableInstancing(eChannelInstanceMode_Blended);
@@ -49,7 +49,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 instance.SetLocation({ 110.0f + static_cast<AmReal32>(i), 1.0f, 55.0f });
                 instance.SetWeight(0.5f);
 
-                amEngine->WaitUntilNextFrame();
+                AdvanceFrames(1);
 
                 channel.RemoveInstance(instance.GetId());
             }
@@ -70,7 +70,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 if (!instance.Valid())
                     continue;
 
-                amEngine->WaitUntilNextFrame();
+                AdvanceFrames(1);
 
                 channel.RemoveInstance(instance.GetId());
             }

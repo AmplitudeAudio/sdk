@@ -51,11 +51,13 @@ jobs:
             os: macos-15-intel
             arch: x86_64
             plat: macosx
+            minver: "12.0"
 
           - name: "macOS arm64 Latest Clang"
             os: macos-15
             arch: arm64
             plat: macosx
+            minver: "12.0"
 
           - name: "Android x64 Latest Clang"
             os: ubuntu-latest
@@ -81,11 +83,13 @@ jobs:
             os: macos-15
             arch: arm64
             plat: iphoneos
+            minver: "15.0"
 
           - name: "iOS x86_64 Latest Clang"
             os: macos-15-intel
             arch: x86_64
             plat: iphoneos
+            minver: "15.0"
     steps:
       - uses: actions/checkout@v5
         with:
@@ -120,13 +124,6 @@ jobs:
         run: |
           echo github.event.action: ${{ github.event.action }}
           echo github.event_name: ${{ github.event_name }}
-
-      - name: Find flatc version
-        if: matrix.config.plat == 'android' || matrix.config.plat == 'iphoneos'
-        id: flatc_version
-        uses: tdemin/find-latest-tag@v1
-        with:
-          repo: https://github.com/google/flatbuffers.git
 
       - name: Setup xmake
         uses: xmake-io/github-action-setup-xmake@v1
@@ -179,7 +176,7 @@ jobs:
       - name: Install Local flatc (Android)
         if: matrix.config.plat == 'android'
         run: |
-          wget https://github.com/google/flatbuffers/releases/download/v25.12.19/Linux.flatc.binary.g++-13.zip
+          wget https://github.com/google/flatbuffers/releases/download/v26.12.11/Linux.flatc.binary.g++-13.zip
           mkdir bin
           sudo unzip Linux.flatc.binary.g++-13.zip -d bin
           ./bin/flatc --version
@@ -187,7 +184,7 @@ jobs:
       - name: Install Local flatc (iOS)
         if: matrix.config.plat == 'iphoneos'
         run: |
-          wget https://github.com/google/flatbuffers/releases/download/v25.12.19/Mac.flatc.binary.zip
+          wget https://github.com/google/flatbuffers/releases/download/v26.12.11/Mac.flatc.binary.zip
           mkdir bin
           sudo unzip Mac.flatc.binary.zip -d bin
           ./bin/flatc --version
@@ -210,8 +207,10 @@ jobs:
       - name: Configure
         working-directory: ${{ inputs.project-path }}
         run: |
-          xmake f -y -a ${{ matrix.config.arch }} -p ${{ matrix.config.plat }} -m ${{ matrix.build_type }} ${{ matrix.config.toolchain && format('--toolchain={0}', matrix.config.toolchain) || '' }} --build_samples=n --build_tools=${{ matrix.config.plat == 'android' && 'n' || 'y' }} --unit_tests=n --build_assets=n
+          xmake f -y -a ${{ matrix.config.arch }} -p ${{ matrix.config.plat }} -m ${{ matrix.build_type }} ${{ matrix.config.toolchain && format('--toolchain={0}', matrix.config.toolchain) || '' }} ${{ matrix.config.minver && format('--target_minver={0}', matrix.config.minver) || '' }} --build_samples=n --build_tools=${{ matrix.config.plat == 'android' && 'n' || 'y' }} --unit_tests=n --build_assets=n
         env:
+          # xmake does not pass the minimum version to the macOS packages it builds with CMake.
+          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.config.plat == 'macosx' && matrix.config.minver || '' }}
           AM_SDK_PATH: "${{ steps.sdk_path.outputs.path }}/sdk"
           AM_SDK_PLATFORM: "${{ matrix.config.arch }}-${{ matrix.config.plat }}"
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}

@@ -32,8 +32,9 @@ namespace SparkyStudios::Audio::Amplitude
             auto c1 = xsimd::load_aligned<simd_arch>(&channel1[i + inOffset]);
 
             const AmSize k = 2 * (i + outOffset);
-            xsimd::store_aligned(&out[k], xsimd::zip_lo(c0, c1));
-            xsimd::store_aligned(&out[k + blockSize], xsimd::zip_hi(c0, c1));
+            // The output is a device buffer: it only has the alignment its driver gave it.
+            xsimd::store_unaligned(&out[k], xsimd::zip_lo(c0, c1));
+            xsimd::store_unaligned(&out[k + blockSize], xsimd::zip_hi(c0, c1));
         }
 #endif // AM_SIMD_INTRINSICS
 

@@ -56,7 +56,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(WaitUntil([&]() { return pauses.load() == 1; }));
 
             const AmTime pausedAt = channel.GetPlaybackPosition();
-            amEngine->WaitUntilFrames(10);
+            AdvanceFrames(10);
             AM_EXPECT_EQ(1, pauses.load()); // exactly one, even after several more frames
             AM_EXPECT_EQ(pausedAt, channel.GetPlaybackPosition()); // frozen
 

@@ -37,7 +37,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             mailbox.Post({ 1, 1, eVoiceEventKind::Finished, eVoiceFadeTarget::None, 900, 0, 1 });
             mailbox.Post({ 1, 1, eVoiceEventKind::FadedOut, eVoiceFadeTarget::Paused, 800, 0, 1 });
             mailbox.Post({ 1, 1, eVoiceEventKind::Started, eVoiceFadeTarget::None, 100, 0, 1 });
-            mailbox.Amend(eVoiceEventKind::FadedOut, 12345);
+            mailbox.Amend(eVoiceEventKind::FadedOut, 12345, 2);
             mailbox.Publish(*queue);
 
             std::vector<VoiceEvent> events;
@@ -50,6 +50,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(events[1].kind == eVoiceEventKind::FadedOut);
             AM_EXPECT(events[1].target == eVoiceFadeTarget::Paused);
             AM_EXPECT_EQ(12345ULL, events[1].sourcePosition);
+            AM_EXPECT_EQ(2U, events[1].passesDone);
             AM_EXPECT(events[2].kind == eVoiceEventKind::Finished);
         }
     };

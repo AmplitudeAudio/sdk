@@ -14,7 +14,6 @@
 
 #pragma once
 
-#include <atomic>
 #include <mutex>
 #include <vector>
 
@@ -161,7 +160,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         }
     };
 
-    /// What the tag probe saw on the layer it processed last. The audio thread writes it, the tests read it.
+    /// What the layer probe saw on the layer it processed last. The audio thread writes it, the tests read it.
     struct TagProbeRecord
     {
         std::mutex mutex;
@@ -169,6 +168,9 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         std::vector<AmTagID> tags;
         std::vector<AmTagID> queried; ///< The tags to ask the layer about with HasTag().
         std::vector<bool> answers; ///< The HasTag() answer for each of @c queried.
+        eSpatialization spatialization = eSpatialization_None;
+        AmAttenuationID attenuation = kAmInvalidObjectId;
+        bool hasEffect = false;
 
         static TagProbeRecord& Get()
         {
@@ -186,7 +188,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         }
     };
 
-    /// Passes the buffer through and records the layer's tags into the @c TagProbeRecord.
+    /// Passes the buffer through and records the layer's tags and settings into the @c TagProbeRecord.
     class TagProbeNodeInstance final : public ProcessorNodeInstance
     {
     public:
@@ -201,6 +203,10 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 record.answers.clear();
                 for (const AmTagID tag : record.queried)
                     record.answers.push_back(layer->HasTag(tag));
+                record.spatialization = layer->GetSpatialization();
+                const Attenuation* attenuation = layer->GetAttenuation();
+                record.attenuation = attenuation != nullptr ? attenuation->GetId() : kAmInvalidObjectId;
+                record.hasEffect = layer->GetEffect() != nullptr;
                 record.seen = true;
             }
 
@@ -209,7 +215,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         }
     };
 
-    /// A pass-through node that keeps every channel and records the tags of the layer it runs on.
+    /// A pass-through node that keeps every channel and records the tags and the settings of the layer it runs on.
     class TagProbeNode final : public Node
     {
     public:
@@ -251,23 +257,6 @@ namespace SparkyStudios::Audio::Amplitude::Tests
     class EngineTestCase : public TestCase
     {
     public:
-        static void run(AmVoidPtr listener)
-        {
-            const auto* self = static_cast<EngineTestCase*>(listener);
-
-            amLogDebug("Amplitude Thread started");
-
-            while (self->IsRunning())
-            {
-                if (amEngine->IsInitialized() && !amEngine->IsStopping())
-                    amEngine->AdvanceFrame(kFrameDelta);
-
-                Thread::Sleep(static_cast<AmInt32>(kFrameDelta));
-            }
-
-            amLogDebug("Amplitude Thread ended");
-        }
-
         void SetUp() override
         {
             MemoryManager::Initialize();
@@ -314,10 +303,6 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             // Engine::LoadPlugin(AM_OS_STRING("AmplitudeVorbisCodecPlugin_d"));
             // Engine::LoadPlugin(AM_OS_STRING("AmplitudeFlacCodecPlugin_d"));
 
-            _running.store(true, std::memory_order_release);
-
-            _threadHandle = Thread::CreateThread(run, this);
-
             AM_EXPECT(amEngine->Initialize(GetConfigFile()));
 
             amEngine->EnsureSoundBankLoaded(AM_OS_STRING("tests.init.ambank"));
@@ -354,15 +339,27 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             MemoryManager::Deinitialize();
         }
 
-        [[nodiscard]] AM_INLINE bool IsRunning() const
-        {
-            return _running.load(std::memory_order_acquire);
-        }
-
         /// The compiled engine config the fixture initializes with.
         [[nodiscard]] virtual const AmOsChar* GetConfigFile() const
         {
             return AM_OS_STRING("tests.config.amconfig");
+        }
+
+        /**
+         * @brief Runs @p count engine frames, at the pace of a game.
+         *
+         * The test is the game thread: frames only advance when it asks for them, so nothing changes between two calls
+         * but what the audio, streaming and loading threads do.
+         *
+         * @param[in] count The number of frames to run.
+         */
+        static void AdvanceFrames(AmUInt64 count)
+        {
+            for (AmUInt64 frame = 0; frame < count; ++frame)
+            {
+                amEngine->AdvanceFrame(kFrameDelta);
+                Thread::Sleep(static_cast<AmInt32>(kFrameDelta));
+            }
         }
 
     protected:
@@ -372,14 +369,14 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         static constexpr AmUInt64 kMaxWaitFrames = 300;
 
         /**
-         * @brief The frame cap for waits on the audio clock while all the real channels are mixed (about 60 seconds at 60
+         * @brief The frame cap for waits on the audio clock while all the real channels are mixed (about 3 minutes at 60
          * frames per second).
          *
          * With every real channel playing, an unoptimised build mixes several times slower than real time, and a CI
-         * runner or an emulator slower still: the audio clock then advances at a fraction of the wall clock, and
-         * @c kMaxWaitFrames runs out before the clock got where the test needs it.
+         * runner, an emulator or a sanitizer slower still: the audio clock then advances at a fraction of the wall clock,
+         * and @c kMaxWaitFrames runs out before the clock got where the test needs it. This one only ends a hang.
          */
-        static constexpr AmUInt64 kMaxMixedWaitFrames = 3600;
+        static constexpr AmUInt64 kMaxMixedWaitFrames = 10800;
 
         /**
          * @brief Advances engine frames until @p condition holds, or until @p maxFrames frames elapsed.
@@ -401,7 +398,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
                 if (condition())
                     return true;
 
-                amEngine->WaitUntilFrames(1);
+                AdvanceFrames(1);
             }
 
             return condition();
@@ -409,12 +406,6 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
         bool Deinitialize()
         {
-            _running.store(false, std::memory_order_release);
-
-            // Join the engine thread before the engine goes away: it calls into amEngine every iteration.
-            if (_threadHandle)
-                Thread::Wait(_threadHandle);
-
             bool success = true;
             if (amEngine->IsInitialized())
             {
@@ -432,8 +423,6 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         std::shared_ptr<FileSystem> _fileSystem = nullptr;
 
     private:
-        AmThreadHandle _threadHandle = nullptr;
-        std::atomic<bool> _running{ false };
         std::shared_ptr<InvalidConsumerNode> _invalidConsumerNodePlugin = nullptr;
         std::shared_ptr<MonoProbeNode> _monoProbeNodePlugin = nullptr;
         std::shared_ptr<CustomProbeNode> _customProbeNodePlugin = nullptr;

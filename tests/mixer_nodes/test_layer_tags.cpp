@@ -137,6 +137,48 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
     AM_REGISTER_TEST(mixer_nodes, layer_tags_switch_container_over_collection);
 
+    AM_TEST_CASE(LayerTagsTestCase, mixer_nodes, layer_settings_are_those_of_the_collection)
+    {
+    public:
+        void Run() override
+        {
+            TagProbeRecord& record = TagProbeRecord::Get();
+            std::vector<AmTagID> tags;
+            std::vector<bool> answers;
+
+            AM_EXPECT(PlayAndProbe(amEngine->GetSoundHandle("test_sound_01"), tags, answers));
+            AdvanceFrames(5);
+            {
+                std::lock_guard lock(record.mutex);
+                AM_EXPECT(record.spatialization == eSpatialization_HRTF);
+                AM_EXPECT_EQ(kAmInvalidObjectId, record.attenuation);
+                AM_EXPECT(!record.hasEffect);
+            }
+
+            // The first sound of the collection is the same one.
+            const CollectionHandle collection = amEngine->GetCollectionHandle("test_collection");
+            AM_EXPECT(collection->GetAttenuation() != nullptr);
+            const Channel channel = amEngine->Play(collection);
+
+            // The first sound may still render its last block.
+            AM_EXPECT(WaitUntil(
+                [&]()
+                {
+                    std::lock_guard lock(record.mutex);
+                    return record.attenuation == collection->GetAttenuation()->GetId();
+                }));
+            channel.Stop(0.0);
+            AdvanceFrames(5);
+
+            std::lock_guard lock(record.mutex);
+            AM_EXPECT(record.spatialization == eSpatialization_None);
+            AM_EXPECT_EQ(collection->GetAttenuation()->GetId(), record.attenuation);
+            AM_EXPECT(record.hasEffect);
+        }
+    };
+
+    AM_REGISTER_TEST(mixer_nodes, layer_settings_are_those_of_the_collection);
+
     // A layer with no sound reports nothing, and a layer written before tags existed still compiles.
     AM_TEST_CASE(NodeTestCase, mixer_nodes, layer_without_sound_has_no_tags)
     {

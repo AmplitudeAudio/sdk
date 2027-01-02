@@ -88,7 +88,6 @@ namespace SparkyStudios::Audio::Amplitude
     DCRemovalFilterInstance::~DCRemovalFilterInstance()
     {
         _buffer.Release();
-        _totals.Release();
     }
 
     void DCRemovalFilterInstance::Process(const AudioBuffer& in, AudioBuffer& out, AmUInt64 frames, AmUInt32 sampleRate)
@@ -98,14 +97,17 @@ namespace SparkyStudios::Audio::Amplitude
         if (_buffer.GetPointer() == nullptr)
             InitializeBuffer(channels, sampleRate);
 
+        const AmUInt64 start = _offset;
+
         for (AmUInt16 c = 0; c < channels; c++)
         {
             const auto& inChannel = in[c];
             auto& outChannel = out[c];
 
-            _offset = 0;
+            // Every channel continues from where the previous block ended.
+            _offset = start;
 
-            for (AmInt64 i = 0; i < frames; i++)
+            for (AmUInt64 i = 0; i < frames; i++)
             {
                 outChannel[i] = ProcessSample(inChannel[i], c, sampleRate);
                 _offset = (_offset + 1) % _bufferLength;
@@ -120,12 +122,10 @@ namespace SparkyStudios::Audio::Amplitude
         const AmReal32 x = sample;
         /* */ AmReal32 y;
 
-        _totals[channel] -= _buffer[o];
-        _totals[channel] += x;
-
+        _totals[channel] += static_cast<AmReal64>(x) - static_cast<AmReal64>(_buffer[o]);
         _buffer[o] = x;
 
-        y = x - _totals[channel] / static_cast<AmReal32>(_bufferLength);
+        y = x - static_cast<AmReal32>(_totals[channel] / static_cast<AmReal64>(_bufferLength));
         y = x + (y - x) * m_parameters[DCRemovalFilter::ATTRIBUTE_WET];
 
         return static_cast<AmAudioSample>(y);
@@ -136,6 +136,6 @@ namespace SparkyStudios::Audio::Amplitude
         _bufferLength = static_cast<AmUInt64>(std::ceil(m_parameters[DCRemovalFilter::ATTRIBUTE_LENGTH] * sampleRate));
 
         _buffer.Resize(_bufferLength * channels, true);
-        _totals.Resize(channels, true);
+        _totals.assign(channels, 0.0);
     }
 } // namespace SparkyStudios::Audio::Amplitude

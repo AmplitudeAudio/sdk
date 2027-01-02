@@ -15,6 +15,7 @@
 #include <SparkyStudios/Audio/Amplitude/Core/Memory.h>
 #include <SparkyStudios/Audio/Amplitude/DSP/Reverbs/RoomReverb.h>
 
+#include <Utils/Audio/Reverb/RoomDecay.h>
 #include <Utils/Audio/Reverb/RoomReverb.h>
 
 namespace SparkyStudios::Audio::Amplitude
@@ -43,7 +44,7 @@ namespace SparkyStudios::Audio::Amplitude
     {
         if (_reverb != nullptr)
         {
-            _reverb->SetRoomSize(roomSize);
+            _reverb->SetReverbTime(Internal::GetReverbTime(roomSize, absorption));
             _reverb->SetRoomAbsorption(absorption);
         }
     }

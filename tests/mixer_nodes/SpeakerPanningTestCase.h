@@ -27,11 +27,11 @@
 namespace SparkyStudios::Audio::Amplitude::Tests
 {
     /// The location @p azimuth degrees from straight ahead (positive to the left), @p distance metres from a listener at
-    /// the origin facing -Z with +Y up.
+    /// the origin facing +Y with +Z up.
     inline AmVector3 LocationAt(AmReal32 azimuth, AmReal32 distance = 10.0f)
     {
         const AmReal32 radians = azimuth * AM_DegToRad;
-        return { -std::sin(radians) * distance, 0.0f, -std::cos(radians) * distance };
+        return { -std::sin(radians) * distance, std::cos(radians) * distance, 0.0f };
     }
 
     /// Independent uniform noise on every channel, from a fixed linear congruential generator.
@@ -67,8 +67,8 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         {
             GetMockLayer().SetSampleRate(48000);
             _listenerState.SetLocation({ 0.0f, 0.0f, 0.0f });
-            _listenerState.SetOrientation(Orientation({ 0.0f, 0.0f, -1.0f }, { 0.0f, 1.0f, 0.0f }));
-            _listenerState.Update();
+            _listenerState.SetOrientation(Orientation({ 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }));
+            _listenerState.Update(0.0);
             GetMockLayer().SetListener(InitTestListener(&_listenerState));
         }
 

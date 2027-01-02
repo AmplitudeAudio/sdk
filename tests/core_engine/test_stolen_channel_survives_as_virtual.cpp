@@ -33,13 +33,13 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             for (int i = 0; i < 50; ++i)
                 low.push_back(amEngine->Play(sound, AmVector3{ 0.0f, 0.0f, 0.0f }, 0.5f));
 
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
             for (const auto& channel : low)
                 AM_EXPECT(channel.GetState()->IsReal());
 
             // A louder sound takes a real channel from one of them.
             Channel high = amEngine->Play(sound, AmVector3{ 0.0f, 0.0f, 0.0f }, 1.0f);
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
             AM_EXPECT(high.GetState()->IsReal());
 
             Channel* stolen = nullptr;
@@ -53,17 +53,17 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
             // Virtual, not stopped, and its position keeps moving with the clock.
             AM_EXPECT_NOT(stolen->GetState()->Stopped());
-            amEngine->WaitUntilFrames(3);
+            AdvanceFrames(3);
             AM_EXPECT_NOT(stolen->GetState()->Stopped());
 
-            // Freeing a real channel promotes it back. Fifty BinauralHighQuality voices are slow to mix in a debug
-            // build: this waits on the class default rather than a few frames.
+            // Freeing a real channel promotes it back, once the audio thread mixed the end of its sound.
             high.Stop(0.0);
             AM_EXPECT(WaitUntil(
                 [&]()
                 {
                     return stolen->GetState()->IsReal();
-                }));
+                },
+                kMaxMixedWaitFrames));
 
             for (auto& channel : low)
                 channel.Stop(0.0);

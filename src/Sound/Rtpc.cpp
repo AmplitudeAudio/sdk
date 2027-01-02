@@ -39,13 +39,15 @@ namespace SparkyStudios::Audio::Amplitude
 
     void RtpcImpl::Update(AmTime deltaTime)
     {
-        if (_faderRelease && _currentValue > _targetValue)
-            _currentValue = _faderRelease->GetFromTime(Engine::GetInstance()->GetTotalTime());
+        AmReal64 value = GetValue();
 
-        if (_faderAttack && _currentValue < _targetValue)
-            _currentValue = _faderAttack->GetFromTime(Engine::GetInstance()->GetTotalTime());
+        if (_faderRelease && value > _targetValue)
+            value = _faderRelease->GetFromTime(Engine::GetInstance()->GetTotalTime());
 
-        _currentValue = std::clamp(_currentValue, _minValue, _maxValue);
+        if (_faderAttack && value < _targetValue)
+            value = _faderAttack->GetFromTime(Engine::GetInstance()->GetTotalTime());
+
+        _currentValue.store(std::clamp(value, _minValue, _maxValue), std::memory_order_relaxed);
     }
 
     void RtpcImpl::SetValue(AmReal64 value)
@@ -54,12 +56,12 @@ namespace SparkyStudios::Audio::Amplitude
 
         if (_faderAttack == nullptr || _faderRelease == nullptr)
         {
-            _currentValue = _targetValue;
+            _currentValue.store(_targetValue, std::memory_order_relaxed);
         }
         else
         {
-            _faderAttack->Set(_currentValue, _targetValue);
-            _faderRelease->Set(_currentValue, _targetValue);
+            _faderAttack->Set(GetValue(), _targetValue);
+            _faderRelease->Set(GetValue(), _targetValue);
 
             _faderAttack->Start(Engine::GetInstance()->GetTotalTime());
             _faderRelease->Start(Engine::GetInstance()->GetTotalTime());
@@ -79,6 +81,8 @@ namespace SparkyStudios::Audio::Amplitude
         _minValue = definition->min_value();
         _maxValue = definition->max_value();
         _defValue = definition->default_value();
+        _targetValue = std::clamp(_defValue, _minValue, _maxValue);
+        _currentValue.store(_targetValue, std::memory_order_relaxed);
 
         if (definition->fade_settings() && definition->fade_settings()->enabled())
         {
@@ -104,6 +108,18 @@ namespace SparkyStudios::Audio::Amplitude
     const RtpcDefinition* RtpcImpl::GetDefinition() const
     {
         return GetRtpcDefinition(m_source.c_str());
+    }
+
+    // Shares the ownership of an RTPC of the engine. One the caller owns is only referenced.
+    static std::shared_ptr<const Rtpc> LinkRtpc(const Rtpc* rtpc)
+    {
+        if (rtpc == nullptr)
+            return nullptr;
+
+        if (auto shared = rtpc->weak_from_this().lock(); shared != nullptr)
+            return shared;
+
+        return std::shared_ptr<const Rtpc>(std::shared_ptr<const Rtpc>(), rtpc);
     }
 
     void RtpcValue::Init(RtpcValue& value, const RtpcCompatibleValue* definition, AmReal32 staticValue)
@@ -145,7 +161,7 @@ namespace SparkyStudios::Audio::Amplitude
         _valueKind = ValueKind_RTPC;
         _value = 0.0f;
         _curve = curve;
-        _rtpc = rtpc;
+        _rtpc = LinkRtpc(rtpc);
         _initialized = false;
     }
 
@@ -158,7 +174,7 @@ namespace SparkyStudios::Audio::Amplitude
 
         if (definition->kind() == ValueKind_RTPC)
         {
-            _rtpc = amEngine->GetRtpcHandle(definition->rtpc()->id());
+            _rtpc = LinkRtpc(amEngine->GetRtpcHandle(definition->rtpc()->id()));
 
             if (_rtpc == nullptr)
             {

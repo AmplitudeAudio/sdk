@@ -30,7 +30,7 @@ namespace SparkyStudios::Audio::Amplitude
 
         const AmReal32* coefficients = roomState->GetCoefficients();
 
-        bool changed = !_hasState || roomState != _roomState || !(listenerLocation == _listenerLocation) ||
+        bool changed = !_hasState || roomState->GetId() != _roomId || !(listenerLocation == _listenerLocation) ||
             !(roomState->GetLocation() == _roomLocation) || !(roomState->GetOrientation().GetQuaternion() == _roomOrientation) ||
             !(roomState->GetDimensions() == _roomDimensions) || roomState->GetCutOffFrequency() != _cutOffFrequency ||
             speedOfSound != _speedOfSound;
@@ -42,7 +42,7 @@ namespace SparkyStudios::Audio::Amplitude
             return false;
 
         _hasState = true;
-        _roomState = roomState;
+        _roomId = roomState->GetId();
         _listenerLocation = listenerLocation;
         _roomLocation = roomState->GetLocation();
         _roomOrientation = roomState->GetOrientation().GetQuaternion();
@@ -67,24 +67,19 @@ namespace SparkyStudios::Audio::Amplitude
         _reflectionsProcessor = nullptr;
     }
 
-    void ReflectionsNodeInstance::Initialize(AmObjectID id, const AmplimixLayer* layer, const PipelineInstance* pipeline, AmSize paramCount)
-    {
-        ProcessorNodeInstance::Initialize(id, layer, pipeline, paramCount);
-
-        const auto& deviceConfig = amEngine->GetMixer()->GetDeviceDescription();
-
-        _orientationProcessor.Configure(1, true);
-        _reflectionsProcessor = ampoolnew(
-            eMemoryPoolKind_Amplimix, ReflectionsProcessor, deviceConfig.mDeviceOutputSampleRate, amEngine->GetSamplesPerStream());
-
-        _output.Configure(1, true, amEngine->GetSamplesPerStream());
-        _silenceBuffer = AudioBuffer(amEngine->GetSamplesPerStream(), kAmMonoChannelCount);
-    }
-
     void ReflectionsNodeInstance::Configure(AmUInt64 frameCount, AmUInt16 channelCount)
     {
         ProcessorNodeInstance::Configure(frameCount, channelCount);
 
+        _orientationProcessor.Configure(1, true);
+
+        ampooldelete(eMemoryPoolKind_Amplimix, ReflectionsProcessor, _reflectionsProcessor);
+        _reflectionsProcessor = ampoolnew(eMemoryPoolKind_Amplimix, ReflectionsProcessor, GetLayer()->GetSampleRate(), frameCount);
+        _updateTracker = ReflectionsUpdateTracker();
+        _numFramesProcessedOnEmptyInput = 0;
+
+        _output.Configure(1, true, static_cast<AmUInt32>(frameCount));
+        _silenceBuffer = AudioBuffer(frameCount, kAmMonoChannelCount);
         _tempBuffer = AudioBuffer(frameCount, kAmMonoChannelCount);
     }
 
@@ -108,11 +103,7 @@ namespace SparkyStudios::Audio::Amplitude
 
         const auto* layer = GetLayer();
         const auto& room = layer->GetRoom();
-        const Channel& channel = layer->GetChannel();
-        if (!channel.Valid() || channel.GetState() == nullptr)
-            return nullptr;
-
-        const AmReal32 roomGain = channel.GetState()->GetRoomGain(room.GetId());
+        const AmReal32 roomGain = layer->GetRoomGain();
 
         if (roomGain < kEpsilon)
             return nullptr;

@@ -32,7 +32,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
         {
             const AmplimixImpl& mixer = amEngine->GetState()->mixer;
             const AmUInt64 before = mixer.GetAudioClock();
-            amEngine->WaitUntilFrames(10);
+            AdvanceFrames(10);
             const AmUInt64 after = mixer.GetAudioClock();
 
             // The clock counts rendered frames only, in whole blocks.

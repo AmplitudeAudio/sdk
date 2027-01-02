@@ -22,6 +22,18 @@
 #include "smmalloc.h"
 #include <stdlib.h>
 
+#if defined(__SANITIZE_ADDRESS__)
+#define SMM_ADDRESS_SANITIZER
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define SMM_ADDRESS_SANITIZER
+#endif
+#endif
+
+#ifdef SMM_ADDRESS_SANITIZER
+#include <sanitizer/asan_interface.h>
+#endif
+
 struct Header
 {
     void* p;
@@ -59,6 +71,11 @@ void* sm::GenericAllocator::Alloc(sm::GenericAllocator::TInstance instance, size
     Header* h = reinterpret_cast<Header*>(reinterpret_cast<char*>(p2) - sizeof(Header));
     h->p = p;
     h->size = bytesCount;
+#ifdef SMM_ADDRESS_SANITIZER
+    // The alignment padding past the block belongs to it for malloc: without this, short overflows go unseen.
+    char* end = reinterpret_cast<char*>(p2) + bytesCount;
+    ASAN_POISON_MEMORY_REGION(end, static_cast<char*>(p) + bytesCount + offset - end);
+#endif
     return p2;
 }
 

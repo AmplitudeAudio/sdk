@@ -20,7 +20,8 @@ NSFile::NSFile(const AmOsString &path, eFileOpenMode mode, eFileOpenKind kind)
   NSString *nsPath = [NSString stringWithUTF8String:path.c_str()];
   NSFileManager *fileManager = [NSFileManager defaultManager];
 
-  if (![fileManager fileExistsAtPath:nsPath]) {
+  BOOL isDirectory = NO;
+  if (![fileManager fileExistsAtPath:nsPath isDirectory:&isDirectory]) {
     if (mode == eFileOpenMode_Read || mode == eFileOpenMode_ReadWrite ||
         mode == eFileOpenMode_ReadAppend) {
       return; // File doesn't exist and we're trying to read
@@ -28,9 +29,9 @@ NSFile::NSFile(const AmOsString &path, eFileOpenMode mode, eFileOpenKind kind)
     [fileManager createFileAtPath:nsPath contents:nil attributes:nil];
   }
 
-  NSData *data = [NSData dataWithContentsOfFile:nsPath];
-  if (!data) {
-    return; // Failed to read file
+  // A handle can be opened on a directory too.
+  if (isDirectory) {
+    return;
   }
 
   switch (mode) {

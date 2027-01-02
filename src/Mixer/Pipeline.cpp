@@ -23,7 +23,7 @@
 
 namespace SparkyStudios::Audio::Amplitude
 {
-    PipelineInstanceImpl::PipelineInstanceImpl(const Pipeline* parent, const AmplimixLayerImpl* layer)
+    PipelineInstanceImpl::PipelineInstanceImpl(const Pipeline* parent, const AmplimixLayer* layer)
         : _nodeInstances()
         , _inputNode(nullptr)
         , _outputNode(nullptr)
@@ -35,6 +35,7 @@ namespace SparkyStudios::Audio::Amplitude
         for (auto& [name, node] : _nodeInstances | std::views::values)
             node = nullptr; // Clear the node instance
 
+        _sceneNodes.clear();
         _nodeInstances.clear();
 
         if (_outputNode != nullptr)
@@ -92,6 +93,25 @@ namespace SparkyStudios::Audio::Amplitude
             return;
 
         _nodeInstances[id] = std::make_pair(nodeName, nodeInstance);
+
+        if (auto* sceneNode = dynamic_cast<SceneNodeInstance*>(nodeInstance.get()))
+            _sceneNodes.push_back(sceneNode);
+    }
+
+    void PipelineInstanceImpl::PrepareScene(const LayerScene& scene) const
+    {
+        for (SceneNodeInstance* node : _sceneNodes)
+            node->PrepareScene(scene);
+    }
+
+    bool PipelineInstanceImpl::HasNode(const AmString& nodeName) const
+    {
+        return std::ranges::any_of(
+            _nodeInstances | std::views::values,
+            [&nodeName](const auto& node)
+            {
+                return node.first == nodeName;
+            });
     }
 
     bool PipelineInstanceImpl::NeedsReconfiguration(AmUInt64 inFrames, AmUInt16 inChannels, AmUInt64 outFrames, AmUInt16 outChannels) const
@@ -278,12 +298,76 @@ namespace SparkyStudios::Audio::Amplitude
         return true;
     }
 
+    namespace
+    {
+        using NodeMap = std::unordered_map<AmObjectID, const PipelineNodeDefinition*>;
+
+        // Walks back from a node. A node maps to false in `visited` while its providers are being walked, so meeting it again
+        // is a cycle.
+        bool IsAttenuated(const NodeMap& nodes, AmObjectID id, std::unordered_map<AmObjectID, bool>& visited)
+        {
+            if (const auto it = visited.find(id); it != visited.end())
+                return it->second;
+
+            const auto nodeIt = nodes.find(id);
+            if (nodeIt == nodes.end() || nodeIt->second->name() == nullptr)
+                return false;
+
+            const auto* node = nodeIt->second;
+            const auto name = node->name()->string_view();
+
+            // What reaches this node's consumer is attenuated, whatever feeds it.
+            if (name == "Attenuation")
+                return true;
+
+            const auto* inputs = node->consume();
+            if (name == "Input" || inputs == nullptr || inputs->size() == 0)
+                return false;
+
+            visited[id] = false;
+
+            for (const auto providerId : *inputs)
+                if (!IsAttenuated(nodes, providerId, visited))
+                    return false;
+
+            visited[id] = true;
+            return true;
+        }
+    } // namespace
+
+    bool PipelineAttenuatesEveryPath(const PipelineDefinition* definition)
+    {
+        if (definition == nullptr || definition->nodes() == nullptr)
+            return false;
+
+        NodeMap nodes;
+        const PipelineNodeDefinition* output = nullptr;
+
+        for (const auto* node : *definition->nodes())
+        {
+            // With a repeated id, the graph walked here may not be the one the instance runs.
+            if (!nodes.emplace(node->id(), node).second)
+                return false;
+
+            if (node->name() != nullptr && node->name()->string_view() == "Output")
+            {
+                if (output != nullptr)
+                    return false;
+
+                output = node;
+            }
+        }
+
+        std::unordered_map<AmObjectID, bool> visited;
+        return output != nullptr && IsAttenuated(nodes, output->id(), visited);
+    }
+
     PipelineImpl::~PipelineImpl()
     {}
 
     std::shared_ptr<PipelineInstance> PipelineImpl::CreateInstance(const AmplimixLayer* layer) const
     {
-        auto instance = ampoolshared(eMemoryPoolKind_Amplimix, PipelineInstanceImpl, this, static_cast<const AmplimixLayerImpl*>(layer));
+        auto instance = ampoolshared(eMemoryPoolKind_Amplimix, PipelineInstanceImpl, this, layer);
 
         const auto* definition = GetDefinition();
         const auto* nodes = definition->nodes();
@@ -295,6 +379,7 @@ namespace SparkyStudios::Audio::Amplitude
             const auto& nodeName = nodeDef->name()->str();
             const auto& nodeId = nodeDef->id();
             const auto* inputs = nodeDef->consume();
+            const flatbuffers::uoffset_t inputCount = inputs != nullptr ? inputs->size() : 0;
 
             auto node = Node::Find(nodeName);
             std::shared_ptr<NodeInstance> nodeInstance = nullptr;
@@ -361,16 +446,16 @@ namespace SparkyStudios::Audio::Amplitude
                     return nullptr;
                 }
 
-                if (!AM_BETWEEN(inputs->size(), node->GetMinInputCount(), node->GetMaxInputCount()))
+                if (!AM_BETWEEN(inputCount, node->GetMinInputCount(), node->GetMaxInputCount()))
                 {
                     amLogError(
                         "The node '%s' requires %zu to %zu input(s), but %d were provided.", nodeName.c_str(), node->GetMinInputCount(),
-                        node->GetMaxInputCount(), inputs->size());
+                        node->GetMaxInputCount(), inputCount);
                     return nullptr;
                 }
 
                 std::vector<AmObjectID> connectedNodes;
-                for (flatbuffers::uoffset_t j = 0, m = inputs->size(); j < m; ++j)
+                for (flatbuffers::uoffset_t j = 0, m = inputCount; j < m; ++j)
                 {
                     const AmObjectID producerNodeId = inputs->Get(j);
 
@@ -407,6 +492,7 @@ namespace SparkyStudios::Audio::Amplitude
     {
         m_id = definition->id();
         m_name = definition->name()->str();
+        _attenuatesEveryPath = PipelineAttenuatesEveryPath(definition);
 
         return true;
     }

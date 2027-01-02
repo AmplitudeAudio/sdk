@@ -1,0 +1,2 @@
+# Shell scripts also run on the Windows CI machines, whose checkouts convert line endings.
+*.sh text eol=lf

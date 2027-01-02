@@ -602,23 +602,23 @@ template <class InputIt>
 
         // Return the offset of the node in the class or structure.
         static std::size_t offset_of_node(intrusive_list_node T::*node_member) {
+            // Measured in real storage: dereferencing a null pointer is undefined, and optimizers rely on it.
+            alignas(T) static char storage[sizeof(T)];
             return reinterpret_cast<char*>(
-                &(static_cast<pointer>(nullptr)->*node_member)) -
-                static_cast<char*>(nullptr);
+                &(reinterpret_cast<pointer>(storage)->*node_member)) - storage;
         }
 
         // Return a pointer to object of type value_type that owns the given member
         // variable node in the class or structure.
         static pointer object_from_node(node_type* node, size_t offset) {
-            return reinterpret_cast<pointer>(reinterpret_cast<char*>(node) -
-            reinterpret_cast<char*>(offset));
+            // The offset must stay an integer: GCC loses track of the object when a pointer is subtracted instead.
+            return reinterpret_cast<pointer>(reinterpret_cast<char*>(node) - offset);
         }
 
         // Return a pointer to object of type value_type that owns the given member
         // variable node in the class or structure.
         static const_pointer object_from_node(const node_type* node, size_t offset) {
-            return reinterpret_cast<pointer>(reinterpret_cast<const char*>(node) -
-            reinterpret_cast<const char*>(offset));
+            return reinterpret_cast<const_pointer>(reinterpret_cast<const char*>(node) - offset);
         }
     };
 

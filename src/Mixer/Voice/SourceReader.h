@@ -109,6 +109,19 @@ namespace SparkyStudios::Audio::Amplitude
         void Seek(AmUInt64 frame);
 
         /**
+         * @brief Sets how many passes are left, counting the current one. 0 loops forever. Does nothing on a source that does not loop.
+         */
+        void SetLoopCount(AmUInt32 loopCount);
+
+        /**
+         * @brief Gets how many more times the reader wraps, or @c kInfiniteWraps.
+         */
+        [[nodiscard]] AmUInt32 GetRemainingWraps() const
+        {
+            return _remainingWraps;
+        }
+
+        /**
          * @brief Returns the position @p frames frames before the cursor, wrapped into the loop region when looping,
          * clamped at the region start otherwise.
          */

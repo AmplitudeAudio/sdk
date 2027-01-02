@@ -35,16 +35,14 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             entity_list.push_back(state);
 
             // Test state directly
-            const auto lastLocation = state.GetLocation();
             const AmVector3 location = { 10, 20, 30 };
             state.SetLocation(location);
 
             AM_EXPECT_EQ(state.GetLocation(), location);
 
-            state.Update();
-
-            const auto& velocity = Sub(location, lastLocation);
-            AM_EXPECT_EQ(state.GetVelocity(), velocity);
+            // It was not anywhere before.
+            state.Update(20.0);
+            AM_EXPECT_EQ(state.GetVelocity(), kVector3Zero);
 
             // Test with wrapper
             Entity wrapper(&state);
@@ -57,11 +55,19 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT_EQ(wrapper.GetLocation(), wrapperLocation);
             AM_EXPECT_EQ(wrapper.GetLocation(), state.GetLocation());
 
-            wrapper.Update();
+            // In units per second: a frame of 20 ms is a fiftieth of one.
+            wrapper.Update(20.0);
+            const auto wrapperVelocity = Scale(Sub(wrapperLocation, lastWrapperLocation), 50.0f);
+            AM_EXPECT(Length(Sub(wrapper.GetVelocity(), wrapperVelocity)) < 1e-2f);
 
-            const auto wrapperVelocity = Sub(wrapperLocation, lastWrapperLocation);
-            AM_EXPECT_EQ(wrapper.GetVelocity(), wrapperVelocity);
-            AM_EXPECT_EQ(wrapper.GetVelocity(), state.GetVelocity());
+            // No time elapsed: there is nothing to measure.
+            wrapper.Update(0.0);
+            AM_EXPECT(Length(Sub(wrapper.GetVelocity(), wrapperVelocity)) < 1e-2f);
+
+            // It stopped, and setting the same location again is not a movement.
+            wrapper.SetLocation(wrapperLocation);
+            wrapper.Update(20.0);
+            AM_EXPECT_EQ(wrapper.GetVelocity(), kVector3Zero);
         }
     };
 

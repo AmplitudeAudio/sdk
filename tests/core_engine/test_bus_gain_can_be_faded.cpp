@@ -34,12 +34,12 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
             // Test fading to lower value
             bus.FadeTo(0.5f, kMinFadeDuration);
-            Thread::Sleep(kAmSecond);
+            AdvanceFrames(60);
             AM_EXPECT_EQ(bus.GetGain(), 0.5f);
 
             // Test fading to higher value
             bus.FadeTo(1.0f, kMinFadeDuration);
-            Thread::Sleep(kAmSecond);
+            AdvanceFrames(60);
             AM_EXPECT_EQ(bus.GetGain(), 1.0f);
         }
     };

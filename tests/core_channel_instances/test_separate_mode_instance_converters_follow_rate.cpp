@@ -90,7 +90,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             // A looping sound: a one-shot can reach its end before the pause on a slow runner, leaving a dead channel.
             SoundHandle sound = amEngine->GetSoundHandle("test_sound_07");
             Channel channel = amEngine->Play(sound);
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
             AM_EXPECT(channel.Valid());
             if (!channel.Valid())
                 return;
@@ -98,7 +98,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             channel.EnableInstancing(eChannelInstanceMode_Separate);
             RealChannel& realChannel = channel.GetState()->GetRealChannel();
             realChannel.SetSpeed(initialSpeed);
-            amEngine->WaitUntilFrames(settleFrames);
+            AdvanceFrames(settleFrames);
             AM_EXPECT(channel.Playing());
             if (!channel.Playing())
                 return;
@@ -125,7 +125,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
 
             if (laterSpeed > 0.0f)
             {
-                amEngine->WaitUntilFrames(5);
+                AdvanceFrames(5);
                 realChannel.SetSpeed(laterSpeed);
             }
 
@@ -152,7 +152,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             drain();
 
             // The drain happens in the frame that follows. Wait for it, so both cursors are read once it is complete.
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
 
             const AmUInt64 cursorA = a.GetState()->GetCursor();
             const AmUInt64 cursorB = b.GetState()->GetCursor();
@@ -162,7 +162,7 @@ namespace SparkyStudios::Audio::Amplitude::Tests
             AM_EXPECT(drift <= 4);
 
             channel.Stop(0.0);
-            amEngine->WaitUntilFrames(2);
+            AdvanceFrames(2);
         }
     };
 

@@ -50,11 +50,16 @@ namespace SparkyStudios::Audio::Amplitude
         _end = regionEnd == 0 ? source.length : AM_MIN(regionEnd, source.length);
         _start = AM_MIN(regionStart, _end);
         _loop = loop;
-        _remainingWraps = !loop ? 0 : loopCount == 0 ? kInfiniteWraps : loopCount - 1;
+        SetLoopCount(loopCount);
         _cursor = _start;
         _ended = _end <= _start;
         _ringIndex = 0;
         MapCursorToRing();
+    }
+
+    void SourceReader::SetLoopCount(AmUInt32 loopCount)
+    {
+        _remainingWraps = !_loop ? 0 : loopCount == 0 ? kInfiniteWraps : loopCount - 1;
     }
 
     void SourceReader::BindStream(StreamSource* stream)
